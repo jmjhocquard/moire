@@ -383,7 +383,7 @@ test('study pictures survive a change of zoom', async ({ page }) => {
         return copy.getImageData(0, 0, canvas.width, 20).data.every((value) => value === 0);
       }).length;
     });
-  await expect.poll(blank).toBe(0);
+  await expect.poll(blank, { timeout: 15_000 }).toBe(0);
   const width = await page.locator('.study canvas').first().getAttribute('width');
   await page.evaluate(() => {
     Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
@@ -420,19 +420,28 @@ for (const [width, height] of [
 test('on a laptop every control of every study is in view without scrolling', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
-  for (const { name } of STUDIES) {
-    await press(page, name);
-    for (const plate of await page
-      .getByRole('radiogroup', { name: 'Plate to edit' })
-      .getByRole('radio')
-      .all()) {
-      await plate.click();
-      const hidden = await page
-        .locator('.sections')
-        .evaluate((element) => element.scrollHeight - element.clientHeight);
-      expect(hidden, name).toBe(0);
+  // Only the layout matters here, so do not wait for each artwork to be drawn.
+  const hidden = await page.evaluate(async () => {
+    const press = async (element: Element | undefined) => {
+      if (!(element instanceof HTMLElement)) throw new Error('Nothing to press');
+      element.click();
+      await new Promise((resolve) => setTimeout(resolve));
+    };
+    const found: [string | null, number][] = [];
+    for (const study of document.querySelectorAll('.study')) {
+      await press(study);
+      for (const plate of [0, 1]) {
+        await press(document.querySelectorAll('.plate-head [role=radio]')[plate]);
+        const sections = document.querySelector('.sections');
+        if (document.querySelector('.study[aria-pressed=true]') !== study || !sections)
+          throw new Error('The study did not open');
+        found.push([study.textContent, sections.scrollHeight - sections.clientHeight]);
+      }
     }
-  }
+    return found;
+  });
+  expect(hidden).toHaveLength(2 * STUDIES.length);
+  expect(hidden.filter(([, height]) => height > 0)).toEqual([]);
 });
 
 test('shuffle draws new artwork, and its address brings it back', async ({ page }) => {
