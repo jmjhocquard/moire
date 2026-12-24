@@ -2,8 +2,12 @@ import { test as base, expect, type Locator, type Page } from '@playwright/test'
 import type { Composition } from '../src/engine/composition';
 import { decode } from '../src/engine/share';
 
-/** Chromium says this about itself when it draws WebGL without a graphics card, as in CI. */
-const BROWSER_NOTICES = /GPU stall due to ReadPixels|software WebGL|swiftshader/i;
+/**
+ * What browsers say about themselves. Chromium comments on drawing WebGL without a graphics card, as
+ * in CI. Firefox reports every context that is given back on purpose, and the tests' own questions.
+ */
+const BROWSER_NOTICES =
+  /GPU stall due to ReadPixels|software WebGL|swiftshader|WebGL context was lost|WEBGL_debug_renderer_info is deprecated/i;
 
 /** Fails any test in which the page logs an error or a request does not succeed. */
 export const test = base.extend<{ problems: string[] }>({

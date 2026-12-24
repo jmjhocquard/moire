@@ -259,20 +259,11 @@ async function gif(job: Job): Promise<Blob> {
 
 async function pictures(job: Job): Promise<Blob> {
   const { fps, painter, signal, onProgress } = job;
-  const { downloadZip } = await import('client-zip');
+  const { makeZip } = await import('client-zip');
   const { once } = filmFrames(job.composition, 'png', fps);
   const digits = Math.max(4, `${once}`.length);
   // The same artwork gives the same file, so it does not carry the time it was made.
   const lastModified = new Date(2000, 0, 1);
-  let problem: unknown;
-  async function* files() {
-    try {
-      yield* frames();
-    } catch (error) {
-      problem = error;
-      throw error;
-    }
-  }
   async function* frames() {
     for (let i = 0; i < once; i++) {
       await drawFrame(job, i);
@@ -282,12 +273,13 @@ async function pictures(job: Job): Promise<Blob> {
       yield { name: `frame-${String(i + 1).padStart(digits, '0')}.png`, input, lastModified };
     }
   }
-  try {
-    return new Blob([await downloadZip(files()).blob()], { type: 'application/zip' });
-  } catch (error) {
-    // The browser reports a failed stream without saying why.
-    throw problem ?? error;
+  // Read by hand, because a browser that collects the stream itself hides why it failed.
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  const reader = makeZip(frames()).getReader();
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    parts.push(next.value as Uint8Array<ArrayBuffer>);
   }
+  return new Blob(parts, { type: 'application/zip' });
 }
 
 /** Make an animation. It stops at `signal` and then throws the reason. */

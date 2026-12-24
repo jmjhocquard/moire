@@ -245,7 +245,7 @@ export function createRenderer(
     gl.flush();
     while (!gl.isContextLost()) {
       await new Promise((resolve) => setTimeout(resolve, 1));
-      const state = gl.clientWaitSync(fence, 0, 0);
+      const state = gl.clientWaitSync(fence, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
       if (state === gl.ALREADY_SIGNALED || state === gl.CONDITION_SATISFIED) break;
       if (state === gl.WAIT_FAILED) break;
     }

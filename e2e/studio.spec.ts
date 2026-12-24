@@ -675,7 +675,8 @@ test('a drawing that fails is reported once and tried again after a change', asy
   await expect(page.getByRole('status')).toContainText('could not draw');
   await page.waitForTimeout(500);
   expect(problems).toHaveLength(1);
-  expect(problems[0]).toContain('did not compile');
+  // Firefox gives tests only the kind of an error, not what it says.
+  expect(problems[0]).toMatch(/did not compile|^Error$/);
   await expect(page.locator('canvas[data-settled]')).toHaveCount(0);
   await page.evaluate('repair()');
   problems.length = 0;

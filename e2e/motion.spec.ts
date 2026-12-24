@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
+import { decode } from '../src/engine/share';
 import type { Motion } from '../src/engine/timeline';
 import {
   composition,
@@ -57,8 +58,11 @@ test('a still artwork gets keys, moves between them, and undo takes them back', 
   const low = await picture(page);
   expectDifferent(low, high);
   for (let i = 0; i < 4; i++) await page.keyboard.press('PageUp');
-  const middle = Number(await field(page, 'Form depth value').inputValue());
-  expect(middle).toBeGreaterThan(35);
+  // The settings follow each drawing, which can take a moment.
+  const depth = async () => Number(await field(page, 'Form depth value').inputValue());
+  await expect.poll(depth).toBeGreaterThan(35);
+  await picture(page);
+  const middle = await depth();
   expect(middle).toBeLessThan(52);
   await expect(slider(page, 'Form depth')).toHaveAttribute('aria-valuetext', `${middle}%`);
 
@@ -193,7 +197,8 @@ test('length, speed, direction and repeats are part of the artwork and its link'
   await pick(page, 'Playback', 'Ping-pong');
   const made = await composition(page);
   expect(made.motion).toMatchObject({ duration: 5, speed: 150, reverse: true, mode: 'pingpong' });
-  await expect.poll(() => page.url()).toContain('#3_');
+  // The address follows a moment after the last change.
+  await expect.poll(() => decode(new URL(page.url()).hash)).toEqual(made);
   await page.reload();
   expect(await composition(page)).toEqual(made);
 });
@@ -263,12 +268,14 @@ for (const [name, format, start, extension] of [
   ['PNG frames', 'PNG frames', 'PK', '-frames.zip'],
 ] as const) {
   test(`an animation is saved as ${name} from the panel`, async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     await open(page, 'free-fall');
     await type(page, 'Length in seconds', '1');
     await press(page, 'Save');
     await pick(page, 'What to save', 'Animation');
     await pick(page, 'Format', format);
+    // The smallest picture on offer. Without a graphics card each frame can take seconds.
+    await pick(page, 'Shape', '16:9');
     const sizes = page.getByRole('radiogroup', { name: 'Longest side, in pixels' });
     await sizes.getByRole('radio').first().click();
     await page
@@ -277,7 +284,7 @@ for (const [name, format, start, extension] of [
       .first()
       .click();
     await expect(page.locator('.film-sum')).toContainText('1.0 s');
-    const waiting = page.waitForEvent('download', { timeout: 80_000 });
+    const waiting = page.waitForEvent('download', { timeout: 130_000 });
     await press(page, `Save ${format}`);
     const file = await waiting;
     expect(file.suggestedFilename()).toContain(extension);

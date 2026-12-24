@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -126,11 +127,19 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
   const isSelected = selection?.path === track.path;
   const loops = motion.mode === 'loop';
 
+  /** The track after the last move, since the pointer can move twice before it is drawn. */
+  const latest = useRef(track);
+  useLayoutEffect(() => {
+    latest.current = track;
+  }, [track]);
+
   /** Returns where the key went. */
   function shift(from: number, to: number): number {
-    const next = moveKey(track, from, to);
-    if (next === track) return from;
-    const at = next.keys.find((key) => !track.keys.some((old) => old.at === key.at))?.at ?? from;
+    const before = latest.current;
+    const next = moveKey(before, from, to);
+    if (next === before) return from;
+    const at = next.keys.find((key) => !before.keys.some((old) => old.at === key.at))?.at ?? from;
+    latest.current = next;
     editMotion(`move ${track.path}`, (current) =>
       withTrack(current, track.path, (own) => moveKey(own, from, at)),
     );
