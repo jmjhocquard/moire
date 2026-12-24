@@ -21,8 +21,7 @@ patterns, and the large, slow shapes that appear where two of them disagree.
 
 - **Start from sixteen studies.** Each one shows a different idea: interference, relief, halftone,
   overprinting, reversal and others.
-- **Shuffle** for a new artwork, or **Vary** the one you have. The same number always gives the same
-  shuffled artwork.
+- **Shuffle** for a new artwork, or **Vary** the one you have.
 - **Bend the form.** Choose a wave, silk, lens, fold, twist, ripple or well, or keep the sheet flat.
 - **Print one or two plates.** Each has a pattern (lines, chevrons, rings, a spiral, rays, frames, dots
   or checks), spacing, angle, weight, position, up to five inks and a blending mode. _Follow form_
@@ -52,9 +51,9 @@ Everything works from the keyboard except dragging on the artwork, and positions
 
 ## Motion and safety
 
-The artwork is still until you press Play. Its speed is worked out from the pattern, so that light and
-dark pass any spot about once a second at most. Automated tests check that this stays below two a second
-across all studies and 150 shuffled artworks. WCAG 2.3.1 sets the limit at three flashes a second. The
+The artwork is still until you press Play. Its speed is worked out from the pattern, aiming for light and
+dark to pass any spot no more than about once a second. Automated tests check that this stays below two a
+second across all studies and 150 shuffled artworks. WCAG 2.3.1 sets the limit at three flashes a second. The
 centers of spirals and rays are left out, because they cover too little to count as a flash. If your
 system asks for reduced motion, artworks move at half speed and new ones appear without a transition.
 
