@@ -1,8 +1,8 @@
 {
   "name": "moire",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Explore the art of interference: an optical-art pattern laboratory that runs entirely in your browser.",
+  "description": "Explore the art of interference: an optical-art instrument that runs entirely in your browser.",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@11.14.0",
@@ -23,8 +23,8 @@
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",
-    "@fontsource-variable/space-grotesk": "5.3.1",
-    "@fontsource/space-mono": "5.3.1",
+    "@fontsource-variable/archivo": "5.3.1",
+    "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

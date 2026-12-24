@@ -6,7 +6,8 @@ const deployed = process.env.MOIRE_URL;
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
-  workers: 3,
+  // Each page draws in software, which keeps a whole CI runner busy.
+  workers: process.env.CI ? 1 : 3,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {

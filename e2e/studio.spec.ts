@@ -1,0 +1,677 @@
+import { encode } from '../src/engine/share';
+import { FIRST, STUDIES } from '../src/engine/studies';
+import {
+  artwork,
+  composition,
+  difference,
+  expect,
+  expectDifferent,
+  expectSame,
+  field,
+  open,
+  pick,
+  picture,
+  press,
+  settled,
+  slider,
+  type Thumbnail,
+  test,
+  type,
+} from './fixtures';
+
+function expectAllDifferent(pictures: Thumbnail[]) {
+  for (const [i, a] of pictures.entries()) {
+    for (const b of pictures.slice(0, i)) expectDifferent(a, b);
+  }
+}
+
+test('opens on a finished artwork that does not move', async ({ page }) => {
+  await open(page);
+  await expect(page).toHaveTitle(/Moiré/);
+  await expect(page.getByRole('heading', { name: 'Tidewater' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tidewater', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  const before = await picture(page);
+  await page.waitForTimeout(400);
+  expectSame(await picture(page), before);
+});
+
+test('each study draws its own artwork, identical after a reload', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const read = async () => {
+    const seen: Thumbnail[] = [];
+    for (const { name } of STUDIES) {
+      await press(page, name);
+      await expect(page.getByRole('heading', { name })).toBeVisible();
+      seen.push(await picture(page));
+    }
+    return seen;
+  };
+  const first = await read();
+  expectAllDifferent(first);
+  await page.reload();
+  await settled(page);
+  for (const [i, again] of (await read()).entries()) expectSame(again, first[i] as Thumbnail);
+});
+
+test('the plates change independently, and reset restores the study', async ({ page }) => {
+  await open(page, 'watermark');
+  const reset = page.getByRole('button', { name: 'Reset' });
+  await expect(reset).toBeDisabled();
+  const before = await composition(page);
+  const drawn = await picture(page);
+
+  await pick(page, 'Plate to edit', 'Plate B');
+  await type(page, 'Plate B angle value', '5');
+  await type(page, 'Plate B spacing of A value', '110');
+  await type(page, 'Plate B weight value', '40');
+  await type(page, 'Plate B follow form value', '-20');
+  await type(page, 'Plate B swell value', '15');
+  await type(page, 'Plate B position across', '20');
+  await type(page, 'Plate B position down', '-6');
+  const after = await composition(page);
+  expect(after.b).toMatchObject({ angle: 5, pitch: 110, weight: 40, follow: -20, swell: 15 });
+  expect(after.b).toMatchObject({ x: 20, y: -6 });
+  expect(after.a).toEqual(before.a);
+  expectDifferent(await picture(page), drawn);
+  await expect(page.getByText('Edited.')).toBeVisible();
+
+  await reset.click();
+  expect(await composition(page)).toEqual(before);
+  expectSame(await picture(page), drawn);
+  await expect(field(page, 'Plate B angle value')).toHaveValue('0');
+  await expect(reset).toBeDisabled();
+  await expect(reset).toBeFocused();
+});
+
+test('sliders respond to the keyboard and to the pointer', async ({ page }) => {
+  await open(page, 'parallax');
+  await pick(page, 'Plate A pattern', 'Lines');
+  const angle = slider(page, 'Plate A angle');
+  await angle.focus();
+  await angle.press('ArrowRight');
+  await expect(angle).toHaveValue('0.5');
+  await angle.press('Shift+ArrowRight');
+  await expect(angle).toHaveValue('5.5');
+  await angle.press('PageDown');
+  await expect(angle).toHaveValue('0.5');
+  await angle.press('Home');
+  await expect(angle).toHaveValue('-90');
+  await angle.press('End');
+  await expect(angle).toHaveValue('90');
+  await angle.press('Delete');
+  await expect(angle).toHaveValue('0');
+
+  // Spacing runs evenly in ratios, from 8 to 160, so the middle is their geometric mean.
+  const track = page.locator('.slider').filter({ has: slider(page, 'Plate A spacing') });
+  const box = await track.boundingBox();
+  if (!box) throw new Error('No slider');
+  await track.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  const middle = Number(await field(page, 'Plate A spacing value').inputValue());
+  expect(Math.abs(middle - Math.sqrt(8 * 160))).toBeLessThan(1);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 50, box.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(field(page, 'Plate A spacing value')).toHaveValue('160');
+  await track.dblclick({ position: { x: 4, y: box.height / 2 } });
+  await expect(field(page, 'Plate A spacing value')).toHaveValue('22');
+});
+
+test('typed values are clamped, and text that is not a number is ignored', async ({ page }) => {
+  await open(page);
+  await type(page, 'Plate A spacing value', '9999');
+  await expect(field(page, 'Plate A spacing value')).toHaveValue('160');
+  await type(page, 'Plate A spacing value', '');
+  await expect(field(page, 'Plate A spacing value')).toHaveValue('160');
+  await type(page, 'Plate A spacing value', '1');
+  await expect(field(page, 'Plate A spacing value')).toHaveValue('8');
+  await type(page, 'Form height value', '-5');
+  await expect(field(page, 'Form height value')).toHaveValue('0');
+});
+
+test('the layout seed is a whole number within limits', async ({ page }) => {
+  await open(page, 'shoal');
+  await type(page, 'Layout seed', '12.6');
+  await expect(field(page, 'Layout seed')).toHaveValue('13');
+  await type(page, 'Layout seed', '123456');
+  await expect(field(page, 'Layout seed')).toHaveValue('99999');
+  await press(page, 'Rearrange');
+  await expect.poll(async () => (await composition(page)).seed).not.toBe(99999);
+  const { seed } = await composition(page);
+  await expect(field(page, 'Layout seed')).toHaveValue(`${seed}`);
+});
+
+test.describe('in a language with decimal commas', () => {
+  test.use({ locale: 'fr-FR' });
+  test('numbers can be typed either way', async ({ page }) => {
+    await open(page);
+    await type(page, 'Plate A spacing value', '12,5');
+    await expect(field(page, 'Plate A spacing value')).toHaveValue('12,5');
+    expect((await composition(page)).a.pitch).toBe(12.5);
+    await type(page, 'Plate A spacing value', '13.5');
+    await expect(field(page, 'Plate A spacing value')).toHaveValue('13,5');
+  });
+});
+
+test('every form and pattern can be chosen, and angle is withdrawn for rings', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 960, height: 600 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const seen: Thumbnail[] = [];
+  const forms = page.getByRole('radiogroup', { name: 'Form', exact: true }).getByRole('radio');
+  await expect(forms).toHaveCount(8);
+  for (const form of await forms.all()) {
+    await form.click();
+    seen.push(await picture(page));
+  }
+  await pick(page, 'Form', 'Wave');
+  const patterns = page.getByRole('radiogroup', { name: 'Plate A pattern' }).getByRole('radio');
+  await expect(patterns).toHaveCount(8);
+  for (const pattern of (await patterns.all()).slice(1)) {
+    await pattern.click();
+    seen.push(await picture(page));
+  }
+  expect(seen).toHaveLength(15);
+  expectAllDifferent(seen);
+
+  await pick(page, 'Plate A pattern', 'Rings');
+  await expect(slider(page, 'Plate A angle')).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Rings' }).press('ArrowLeft');
+  await expect(page.getByRole('radio', { name: 'Chevrons' })).toBeChecked();
+  await expect(slider(page, 'Plate A angle')).toBeAttached();
+});
+
+test('inks and the background can be changed, added and removed', async ({ page }) => {
+  await open(page, 'watermark');
+  await press(page, 'Plate A ink 1, #0a0a0c');
+  await page.getByLabel('Color code').fill('d81b12');
+  await expect.poll(async () => (await composition(page)).a.inks).toEqual(['#d81b12']);
+  await page.getByLabel('Color code').fill('nonsense');
+  await expect(page.getByLabel('Color code')).toHaveAttribute('aria-invalid', 'true');
+  expect((await composition(page)).a.inks).toEqual(['#d81b12']);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Plate A ink 1, #d81b12' })).toBeFocused();
+
+  await press(page, 'Add an ink to plate A');
+  expect((await composition(page)).a.inks).toHaveLength(2);
+  await pick(page, 'Plate A ink order', 'By height');
+  expect((await composition(page)).a.tone).toBe('form');
+  await page.getByRole('button', { name: /^Plate A ink 2/ }).click();
+  await press(page, 'Remove this ink');
+  expect((await composition(page)).a.inks).toEqual(['#d81b12']);
+
+  await press(page, 'Background, #fbf9f2');
+  await page.getByLabel('Pick a color').fill('#3355aa');
+  expect((await composition(page)).ground).toBe('#3355aa');
+  await page.keyboard.press('Escape');
+
+  await press(page, 'Use the taxi palette');
+  expect((await composition(page)).ground).toBe('#ffd21f');
+  await pick(page, 'Plate A blending', 'Multiply');
+  expect((await composition(page)).a.blend).toBe('overprint');
+});
+
+test('a plate can be hidden and shown again', async ({ page }) => {
+  await open(page, 'parallax');
+  await expect(page.getByTestId('fringes')).toHaveText(/^Fringes about \d+ units apart\.$/);
+  const both = await picture(page);
+  await page.getByRole('switch', { name: 'Print Plate A' }).click();
+  await expect(page.getByTestId('fringes')).toHaveCount(0);
+  expectDifferent(await picture(page), both);
+  await expect(page.getByRole('button', { name: 'Play' })).toBeDisabled();
+  await page.getByRole('switch', { name: 'Print Plate A' }).click();
+  await expect(page.getByRole('button', { name: 'Play' })).toBeEnabled();
+  expectSame(await picture(page), both);
+});
+
+test('dragging the artwork moves only what is chosen', async ({ page }) => {
+  await open(page, 'bathysphere');
+  const box = await artwork(page).boundingBox();
+  if (!box) throw new Error('No artwork');
+  const short = Math.min(box.width, box.height);
+  const drag = async () => {
+    await page.mouse.move(box.x + 300, box.y + 300);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 300 + short / 10, box.y + 300 - short / 20, { steps: 5 });
+    await page.mouse.up();
+  };
+  const before = await composition(page);
+  await drag();
+  const moved = await composition(page);
+  expect(moved.form.x).toBeCloseTo(before.form.x + 100, -1);
+  expect(moved.form.y).toBeCloseTo(before.form.y - 50, -1);
+  expect({ a: moved.a, b: moved.b }).toEqual({ a: before.a, b: before.b });
+  await page.mouse.move(box.x + 10, box.y + 10);
+  expect(await composition(page)).toEqual(moved);
+
+  // One drag is one step for undo.
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual(before);
+  await press(page, 'Drag the artwork to move Plate A');
+  await drag();
+  const slid = await composition(page);
+  expect(slid.form).toEqual(before.form);
+  expect(slid.a.x).toBeCloseTo(100, -1);
+});
+
+test('a drag along the waves carries the picture with it', async ({ page }) => {
+  await open(page);
+  const before = await composition(page);
+  const drawn = await picture(page);
+  const box = await artwork(page).boundingBox();
+  if (!box) throw new Error('No artwork');
+  // The inks repeat every 108 units sideways, so go half as far.
+  const far = (Math.min(box.width, box.height) * 54) / 1000;
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 300 + far, box.y + 300, { steps: 6 });
+  await page.mouse.up();
+  const moved = await composition(page);
+  expect(moved.form.x).toBeCloseTo(54, -1);
+  expect(moved.a.x).toBe(moved.form.x);
+  expectDifferent(await picture(page), drawn);
+  // The form and the plate moved together, so one step takes both back.
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual(before);
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+});
+
+test('dragging never moves a plate that is off', async ({ page }) => {
+  await open(page, 'parallax');
+  await expect(page.getByRole('button', { name: /to move Plate A$/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await press(page, 'Bathysphere');
+  await expect(page.getByRole('button', { name: /to move the form$/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await pick(page, 'Form', 'Flat');
+  await expect(page.getByRole('button', { name: /to move Plate A$/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await pick(page, 'Plate to edit', 'Plate B, off');
+  await expect(page.getByRole('slider', { name: /^Plate B/ })).toHaveCount(0);
+  const box = await artwork(page).boundingBox();
+  if (!box) throw new Error('No artwork');
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 360, box.y + 300, { steps: 3 });
+  await page.mouse.up();
+  const { a, b } = await composition(page);
+  expect(a.x).toBeGreaterThan(0);
+  expect(b.x).toBe(0);
+  await expect(page.getByText('Dragging moves plate A.')).toBeVisible();
+  await press(page, 'Turn on plate B');
+  await expect(page.getByRole('switch', { name: 'Print Plate B' })).toBeFocused();
+  await expect(slider(page, 'Plate B weight')).toBeAttached();
+});
+
+test('undo and redo step through changes, from the buttons and the keyboard', async ({ page }) => {
+  await open(page);
+  const steps = [await composition(page)];
+  await type(page, 'Form height value', '20');
+  steps.push(await composition(page));
+  await press(page, 'Vary');
+  steps.push(await composition(page));
+  await press(page, 'Bathysphere');
+  steps.push(await composition(page));
+  for (const step of steps.slice(0, -1).reverse()) {
+    await page.keyboard.press('Control+z');
+    expect(await composition(page)).toEqual(step);
+  }
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await expect(page.getByRole('heading', { name: 'Tidewater' })).toBeVisible();
+  await page.keyboard.press('Control+Shift+z');
+  expect(await composition(page)).toEqual(steps[1]);
+  await press(page, 'Redo');
+  await press(page, 'Redo');
+  expect(await composition(page)).toEqual(steps[3]);
+  await expect(page.getByRole('heading', { name: 'Bathysphere' })).toBeVisible();
+});
+
+test('one press is one step for undo, even with a pause in the middle', async ({ page }) => {
+  await open(page, 'bathysphere');
+  const before = await composition(page);
+  const dragWithPause = async (box: { x: number; y: number }) => {
+    await page.mouse.move(box.x + 60, box.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 80, box.y + 6);
+    await expect.poll(() => composition(page)).not.toEqual(before);
+    // Longer than the time in which separate changes to one control are taken as one.
+    await page.waitForTimeout(1000);
+    await page.mouse.move(box.x + 110, box.y + 6);
+    await page.mouse.up();
+  };
+  const track = page.locator('.slider').filter({ has: slider(page, 'Plate A spacing') });
+  for (const place of [artwork(page), track]) {
+    const box = await place.boundingBox();
+    if (!box) throw new Error('Nothing to drag');
+    await dragWithPause(box);
+    await press(page, 'Undo');
+    expect(await composition(page)).toEqual(before);
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  }
+});
+
+test('a held key acts once, except on sliders', async ({ page }) => {
+  await open(page);
+  const hold = async (key: string) => {
+    for (let i = 0; i < 6; i++) await page.keyboard.down(key);
+    await page.keyboard.up(key);
+  };
+  const first = await composition(page);
+  await page.getByRole('button', { name: 'Shuffle' }).focus();
+  await hold('Enter');
+  expect(await composition(page)).not.toEqual(first);
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual(first);
+
+  const forms = page.getByRole('radiogroup', { name: 'Form', exact: true });
+  await forms.getByRole('radio', { name: 'Wave' }).focus();
+  await hold('ArrowRight');
+  await expect(forms.getByRole('radio', { name: 'Silk' })).toBeChecked();
+
+  await press(page, 'Sonar');
+  const last = await composition(page);
+  await press(page, 'Kiln');
+  await page.keyboard.down('Control');
+  await hold('z');
+  await page.keyboard.up('Control');
+  expect(await composition(page)).toEqual(last);
+
+  const { amount } = last.form;
+  await slider(page, 'Form height').focus();
+  await hold('ArrowRight');
+  expect((await composition(page)).form.amount).toBe(amount + 6);
+});
+
+test('study pictures survive a change of zoom', async ({ page }) => {
+  await open(page);
+  const blank = () =>
+    page.locator('.study canvas').evaluateAll((canvases) => {
+      const copy = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      if (!copy) throw new Error('No canvas');
+      return (canvases as HTMLCanvasElement[]).filter((canvas) => {
+        copy.canvas.width = canvas.width;
+        copy.drawImage(canvas, 0, 0);
+        return copy.getImageData(0, 0, canvas.width, 20).data.every((value) => value === 0);
+      }).length;
+    });
+  await expect.poll(blank, { timeout: 15_000 }).toBe(0);
+  const width = await page.locator('.study canvas').first().getAttribute('width');
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
+  });
+  await type(page, 'Form height value', '50');
+  await expect(page.locator('.study canvas').first()).not.toHaveAttribute('width', width ?? '');
+  await expect.poll(blank, { timeout: 15_000 }).toBe(0);
+});
+
+for (const [width, height] of [
+  [640, 600],
+  [683, 650],
+  [820, 700],
+  [959, 601],
+  [768, 1024],
+  [900, 1040],
+] as const) {
+  test(`a window of ${width} by ${height} has room for the artwork and controls`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    const shown = await artwork(page).boundingBox();
+    const controls = await page.locator('.panel, .pocket').boundingBox();
+    if (!shown || !controls) throw new Error('Nothing to measure');
+    expect(shown.width * shown.height).toBeGreaterThan(width * height * 0.35);
+    expect(Math.min(shown.width, shown.height)).toBeGreaterThanOrEqual(320);
+    expect(controls.width).toBeGreaterThanOrEqual(320);
+    expect(controls.height).toBeGreaterThanOrEqual(400);
+    await expect(page.locator('.panel, .pocket')).toBeInViewport({ ratio: 0.99 });
+  });
+}
+
+test('on a laptop every control of every study is in view without scrolling', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  // Only the layout matters here, so do not wait for each artwork to be drawn.
+  const hidden = await page.evaluate(async () => {
+    const press = async (element: Element | undefined) => {
+      if (!(element instanceof HTMLElement)) throw new Error('Nothing to press');
+      element.click();
+      await new Promise((resolve) => setTimeout(resolve));
+    };
+    const found: [string | null, number][] = [];
+    for (const study of document.querySelectorAll('.study')) {
+      await press(study);
+      for (const plate of [0, 1]) {
+        await press(document.querySelectorAll('.plate-head [role=radio]')[plate]);
+        const sections = document.querySelector('.sections');
+        if (document.querySelector('.study[aria-pressed=true]') !== study || !sections)
+          throw new Error('The study did not open');
+        found.push([study.textContent, sections.scrollHeight - sections.clientHeight]);
+      }
+    }
+    return found;
+  });
+  expect(hidden).toHaveLength(2 * STUDIES.length);
+  expect(hidden.filter(([, height]) => height > 0)).toEqual([]);
+});
+
+test('shuffle draws new artwork, and its address brings it back', async ({ page }) => {
+  await open(page);
+  const original = await picture(page);
+  await press(page, 'Shuffle');
+  const shuffled = await composition(page);
+  await expect(page.getByRole('heading', { name: `No. ${shuffled.seed}` })).toBeVisible();
+  const drawn = await picture(page);
+  expectDifferent(drawn, original);
+  await expect.poll(() => page.url()).toContain(`#2_${shuffled.seed}_`);
+  await page.reload();
+  expect(await composition(page)).toEqual(shuffled);
+  expectSame(await picture(page), drawn);
+});
+
+test('vary keeps the idea and changes the details', async ({ page }) => {
+  await open(page, 'sonar');
+  const before = await composition(page);
+  await press(page, 'Vary');
+  const after = await composition(page);
+  expect(after).not.toEqual(before);
+  expect(after.form.kind).toBe(before.form.kind);
+  expect(after.a.pattern).toBe(before.a.pattern);
+  expect(after.a.inks).toEqual(before.a.inks);
+});
+
+test('addresses follow the artwork, and broken ones open the first study', async ({ page }) => {
+  await open(page, 'not-a-study');
+  await expect(page.getByRole('heading', { name: 'Tidewater' })).toBeVisible();
+  await page.evaluate(() => {
+    window.location.hash = 'kiln';
+  });
+  await expect(page.getByRole('heading', { name: 'Kiln' })).toBeVisible();
+  await press(page, 'Sonar');
+  await expect.poll(() => page.url()).toMatch(/#sonar$/);
+});
+
+test('it moves only on request, and pausing keeps the frame', async ({ page }) => {
+  await open(page);
+  const still = await composition(page);
+  const drawn = await picture(page);
+  await press(page, 'Play');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.waitForTimeout(900);
+  await press(page, 'Pause');
+  const paused = await composition(page);
+  expect(paused.moment).toBeGreaterThan(0);
+  const frame = await picture(page);
+  expectDifferent(frame, drawn);
+  await page.waitForTimeout(300);
+  expectSame(await picture(page), frame);
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual(still);
+  expectSame(await picture(page), drawn);
+});
+
+test('settings can be changed while it moves', async ({ page }) => {
+  await open(page);
+  await press(page, 'Play');
+  await page.waitForTimeout(500);
+  await type(page, 'Form height value', '30');
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await press(page, 'Pause');
+  const { form, moment } = await composition(page);
+  expect(form.amount).toBe(30);
+  expect(moment).toBeGreaterThan(0);
+});
+
+test('undo during play returns to the moment of the change, not to the start', async ({ page }) => {
+  await open(page);
+  const still = await composition(page);
+  await press(page, 'Play');
+  await page.waitForTimeout(500);
+  await type(page, 'Form height value', '30');
+  const edited = await composition(page);
+  expect(edited.moment).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual({ ...still, moment: edited.moment });
+
+  await press(page, 'Play');
+  await page.waitForTimeout(500);
+  await press(page, 'Vary');
+  const varied = await composition(page);
+  expect(varied.moment).toBeGreaterThan(edited.moment);
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual({ ...still, moment: varied.moment });
+});
+
+test('it keeps moving while it is dragged, and when a plate goes off and on', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 600 });
+  await open(page, 'bathysphere');
+  const box = await artwork(page).boundingBox();
+  if (!box) throw new Error('No artwork');
+  await press(page, 'Play');
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.mouse.down();
+  const seen = [];
+  for (let i = 1; i <= 15; i++) {
+    await page.mouse.move(box.x + 300 + i, box.y + 300);
+    await page.waitForTimeout(50);
+    seen.push((await composition(page)).moment);
+  }
+  await page.mouse.up();
+  expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  expect(new Set(seen).size).toBeGreaterThan(5);
+
+  await page.getByRole('switch', { name: 'Print Plate A' }).click();
+  const { moment } = await composition(page);
+  expect(moment).toBeGreaterThanOrEqual(seen.at(-1) as number);
+  await page.waitForTimeout(300);
+  await page.getByRole('switch', { name: 'Print Plate A' }).click();
+  expect((await composition(page)).moment).toBe(moment);
+});
+
+test('a link to a moment of a study keeps its name', async ({ page }) => {
+  await open(page, encode({ ...FIRST.composition, moment: 0.25 }));
+  await expect(page.getByRole('heading', { name: 'Tidewater' })).toBeVisible();
+  await expect(page.getByText('Edited.')).toBeVisible();
+  expect((await composition(page)).moment).toBe(0.25);
+  await press(page, 'Reset');
+  expect(await composition(page)).toEqual(FIRST.composition);
+});
+
+test('motion respects reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  await press(page, 'Play');
+  await expect(page.getByRole('status')).toContainText('half speed');
+  await press(page, 'Pause');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+});
+
+test('controls can be hidden and brought back', async ({ page }) => {
+  await open(page);
+  const { width } = (await artwork(page).boundingBox()) ?? { width: 0 };
+  await press(page, 'Hide controls');
+  await expect(page.getByRole('button', { name: 'Show controls' })).toBeFocused();
+  await expect(page.getByRole('slider')).toHaveCount(0);
+  expect((await artwork(page).boundingBox())?.width).toBeGreaterThan(width);
+  await press(page, 'Play');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await press(page, 'Pause');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Hide controls' })).toBeFocused();
+});
+
+test('a lost drawing context comes back with the same picture', async ({ page }) => {
+  await open(page, 'watermark');
+  const before = await picture(page);
+  await artwork(page).evaluate(async (element) => {
+    const canvas = element as HTMLCanvasElement;
+    const extension = canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+    if (!extension) throw new Error('No WebGL');
+    const lost = new Promise((resolve) => canvas.addEventListener('webglcontextlost', resolve));
+    extension.loseContext();
+    await lost;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    extension.restoreContext();
+  });
+  await page.waitForTimeout(500);
+  expectSame(await picture(page), before);
+});
+
+test('a drawing that fails is reported once and tried again after a change', async ({
+  page,
+  problems,
+}) => {
+  await open(page);
+  await press(page, 'Play');
+  await page.evaluate(() => {
+    const { prototype } = WebGL2RenderingContext;
+    const original = prototype.getProgramParameter;
+    prototype.getProgramParameter = function (program, name) {
+      return name === this.LINK_STATUS ? false : original.call(this, program, name);
+    };
+    Object.assign(window, {
+      repair: () => {
+        prototype.getProgramParameter = original;
+      },
+    });
+  });
+  await pick(page, 'Form', 'Silk');
+  await expect(page.getByRole('status')).toContainText('could not draw');
+  await page.waitForTimeout(500);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain('did not compile');
+  await expect(page.locator('canvas[data-settled]')).toHaveCount(0);
+  await page.evaluate('repair()');
+  problems.length = 0;
+  await type(page, 'Form depth value', '50');
+  await press(page, 'Pause');
+  await settled(page);
+});
+
+test('it works in a browser without WebGL', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string) {
+      return type === '2d' ? Reflect.apply(original, this, ['2d']) : null;
+    } as typeof original;
+  });
+  await open(page, 'concertina');
+  const first = await picture(page);
+  await type(page, 'Form depth value', '40');
+  await expect.poll(async () => difference(await picture(page), first)).toBeGreaterThan(3);
+});

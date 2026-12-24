@@ -1,25 +1,21 @@
 import { NumberField } from '@base-ui/react/number-field';
 
 interface NumberInputProps {
-  id?: string;
-  label?: string;
+  label: string;
   value: number;
   min: number;
   max: number;
   step: number;
-  largeStep?: number;
-  /** Digits shown after the decimal point. */
-  decimals: 0 | 1;
   onCommit(value: number): void;
 }
 
 /** A number that can be typed. It takes effect on Enter, blur or an arrow key, not on each digit. */
-export function NumberInput({ id, label, decimals, onCommit, ...range }: NumberInputProps) {
+export function NumberInput({ label, onCommit, ...range }: NumberInputProps) {
   return (
     <NumberField.Root
-      {...(id ? { id } : {})}
       {...range}
-      format={{ maximumFractionDigits: decimals, useGrouping: false }}
+      largeStep={range.step * 10}
+      format={{ maximumFractionDigits: range.step < 1 ? 1 : 0, useGrouping: false }}
       onValueChange={(value, details) => {
         if (value !== null && details.reason !== 'input-change') onCommit(value);
       }}
