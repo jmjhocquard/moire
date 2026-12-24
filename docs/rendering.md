@@ -35,12 +35,16 @@ frames, and even that varied between runs.
 | One frame, by study                              | 1.9 to 3.5 ms        | 76 to 249 ms     |
 | Size and samples per pixel of that frame         | 2560 by 1600, four   | 1100 by 800, one |
 | Playing Phosphor in a window of 1440 by 900      | 57 to 60 a second    | 7 a second       |
-| Saving Phosphor as a PNG of 3000 by 3000 pixels  | 0.5 to 0.7 s         | 40 s             |
+| Saving Phosphor as a PNG of 3000 by 3000 pixels  | 0.6 to 0.9 s         | 40 to 95 s       |
 
 While things move, the app lowers the samples per pixel, and then the resolution, to keep up. The GPU
 kept nine samples per pixel while playing. Software rendering fell to one sample at 60% of the
 resolution, and drew in full quality again at rest. Without a graphics card, motion is a slide show, but
 every still picture and every export is the same.
+
+A PNG is drawn in tiles, because nothing else reaches the screen while one is being drawn. A tile of 500
+by 500 pixels took up to 2.3 s in software. The first tiles are therefore 160 pixels wide, and later ones
+are sized to take about 0.15 s each.
 
 ## SVG
 
