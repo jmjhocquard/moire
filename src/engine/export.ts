@@ -6,7 +6,10 @@ import type { TraceRequest } from './trace.worker';
 export const PNG_SIZES = [1000, 2000, 3000] as const;
 export type PngSize = (typeof PNG_SIZES)[number];
 
-const TILE = 500;
+/** Sides of the smallest and largest tile, in pixels, and the time one should take. */
+const MIN_TILE = 160;
+const MAX_TILE = 500;
+const TILE_MS = 150;
 const SAMPLES = 4;
 
 let worker: Worker | undefined;
@@ -70,7 +73,7 @@ export function pixelsFor(longest: number, ratio: number): { width: number; heig
   };
 }
 
-/** Draw the artwork at full size, tile by tile, so the page keeps responding. */
+/** Draw the artwork at full size, in tiles sized so that the page keeps responding. */
 export async function pngBlob(
   composition: Composition,
   longest: PngSize,
@@ -86,27 +89,32 @@ export async function pngBlob(
   if (!context) throw new Error('Canvas is not available');
 
   const tile = document.createElement('canvas');
-  tile.width = TILE;
-  tile.height = TILE;
+  tile.width = MAX_TILE;
+  tile.height = MAX_TILE;
   const renderer = createRenderer(tile);
   if (renderer) {
     const scene = buildScene(composition);
     const view = centered(width, height, SAMPLES);
     try {
       await renderer.prepare(scene, SAMPLES);
-      const total = Math.ceil(width / TILE) * Math.ceil(height / TILE);
-      let done = 0;
-      for (let y = 0; y < height; y += TILE) {
-        for (let x = 0; x < width; x += TILE) {
-          renderer.draw(scene, view, x, y, TILE);
+      let side = MIN_TILE;
+      for (let y = 0; y < height; ) {
+        const h = Math.min(side, height - y);
+        const started = performance.now();
+        for (let x = 0; x < width; x += side) {
+          renderer.draw(scene, view, x, y, side);
           await renderer.finished();
           signal.throwIfAborted();
           if (renderer.isLost()) throw new Error('The drawing context was lost');
-          const w = Math.min(TILE, width - x);
-          const h = Math.min(TILE, height - y);
-          context.drawImage(tile, 0, TILE - h, w, h, x, y, w, h);
-          onProgress(++done / total);
+          const w = Math.min(side, width - x);
+          context.drawImage(tile, 0, MAX_TILE - h, w, h, x, y, w, h);
+          onProgress((y * width + (x + w) * h) / (width * height));
         }
+        y += h;
+        // Nothing else reaches the screen during a tile, so a slow machine gets smaller ones.
+        const spent = (performance.now() - started) / Math.ceil(width / side);
+        const next = side * Math.min(3, Math.sqrt(TILE_MS / spent));
+        side = Math.round(Math.min(MAX_TILE, Math.max(MIN_TILE, next)));
       }
     } finally {
       renderer.dispose(true);
