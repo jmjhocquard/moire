@@ -31,6 +31,8 @@ export interface Renderer {
   prepare(scene: Scene, samples: number): Promise<void>;
   /** Resolves when everything drawn so far has reached the canvas. */
   finished(): Promise<void>;
+  /** Whether the browser has taken the WebGL context back. Drawing then does nothing. */
+  isLost(): boolean;
   /** `release` also gives the canvas's WebGL context back, for canvases that are thrown away. */
   dispose(release?: boolean): void;
 }
@@ -213,6 +215,7 @@ export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Re
       }
       gl.deleteSync(fence);
     },
+    isLost: () => gl.isContextLost(),
     dispose(release = false) {
       for (const { handle } of programs.values()) gl.deleteProgram(handle);
       programs.clear();

@@ -169,12 +169,12 @@ function numbers<K extends string>(
   ) as Record<K, number>;
 }
 
-export function normalizeForm(form: Form, fallback: Form): Form {
+function normalizeForm(form: Form, fallback: Form): Form {
   const kind = option(form.kind, FORMS, fallback.kind);
   return { kind, ...numbers<FormKey>(form, FORM_RANGES[kind], fallback) };
 }
 
-export function normalizePlate(id: PlateId, plate: Plate, fallback: Plate): Plate {
+function normalizePlate(id: PlateId, plate: Plate, fallback: Plate): Plate {
   const inks = (Array.isArray(plate.inks) ? plate.inks : fallback.inks).slice(0, MAX_INKS);
   return {
     ...numbers<PlateKey>(plate, PLATE_RANGES[id], fallback),

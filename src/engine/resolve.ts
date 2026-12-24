@@ -187,8 +187,9 @@ export function buildScene(composition: Composition): Scene {
   const sines = new Float32Array(SINES * 4);
   const bodyCount = placeBodies(composition, bodies, time);
   if (form.kind === 'silk') placeSines(composition.seed, sines, time);
-  // Nothing bends without a form, so plate B slides across plate A instead.
-  const slide = form.kind === 'flat' ? moment % 1 : 0;
+  // Nothing bends without a form, so plate B sways across plate A instead. It has to swing back:
+  // rings and spirals do not repeat along the way, so starting over would show as a jump.
+  const slide = form.kind === 'flat' ? 0.5 * Math.sin(time) : 0;
 
   const plates: ScenePlate[] = [];
   if (a.on) plates.push(resolvePlate('a', a, a, 0));

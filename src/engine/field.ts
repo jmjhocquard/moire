@@ -170,11 +170,6 @@ export function phaseOf(plate: ScenePlate, x: number, y: number): number {
   }
 }
 
-/** Whether a point lies in the open center of a set of rays. */
-export function inHub(plate: ScenePlate, x: number, y: number): boolean {
-  return plate.pattern === 4 && hypot(x, y) * plate.pitch * TAU < HUB_PITCH * plate.arms;
-}
-
 export function weightAt(plate: ScenePlate, height: number): number {
   return clamp(plate.weight + plate.swell * height, 0, 1);
 }

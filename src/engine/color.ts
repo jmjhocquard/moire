@@ -27,7 +27,7 @@ export function toLab(hex: string): Rgb {
   ];
 }
 
-export function fromLab([lightness, a, b]: Rgb): string {
+function fromLab([lightness, a, b]: Rgb): string {
   const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
@@ -57,7 +57,7 @@ export function rampOf(inks: string[]): string[] {
 }
 
 /** WCAG relative luminance. */
-export function luminance(hex: string): number {
+function luminance(hex: string): number {
   const [r, g, b] = toRgb(hex).map(toLinear) as Rgb;
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }

@@ -101,6 +101,7 @@ export async function pngBlob(
           renderer.draw(scene, view, x, y, TILE);
           await renderer.finished();
           signal.throwIfAborted();
+          if (renderer.isLost()) throw new Error('The drawing context was lost');
           const w = Math.min(TILE, width - x);
           const h = Math.min(TILE, height - y);
           context.drawImage(tile, 0, TILE - h, w, h, x, y, w, h);
@@ -114,9 +115,11 @@ export async function pngBlob(
     await drawSvg(context, await traceSvg(composition, ratio, ''), width, height);
     signal.throwIfAborted();
   }
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Empty PNG'))), 'image/png');
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((made) => (made ? resolve(made) : reject(new Error('Empty PNG'))), 'image/png');
   });
+  signal.throwIfAborted();
+  return blob;
 }
 
 export function download(blob: Blob, name: string): void {
