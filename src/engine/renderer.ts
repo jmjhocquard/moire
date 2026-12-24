@@ -1,5 +1,5 @@
 import { RAMP_STEPS, type Rgb, toRgb } from './color';
-import type { Scene, ScenePlate } from './resolve';
+import { MAX_PLATES, type Scene, type ScenePlate, WAVES } from './resolve';
 import { fragment, VERTEX } from './shader';
 
 /** The part of the sheet to draw, in units, and how finely. */
@@ -66,7 +66,8 @@ export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Re
   // Lets shaders compile in the background. Without it, checking a shader waits for it.
   const parallel = gl.getExtension('KHR_parallel_shader_compile');
   const programs = new Map<string, Program>();
-  const inks = new Float32Array(RAMP_STEPS * 2 * 3);
+  const inks = new Float32Array(RAMP_STEPS * MAX_PLATES * 3);
+  const waves = new Float32Array(WAVES * MAX_PLATES * 3);
 
   function compile(key: string, source: string): Program {
     const known = programs.get(key);
@@ -108,20 +109,28 @@ export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Re
   const general = () =>
     compile('general', fragment(specialize ? STAND_IN_SAMPLES : PICTURE_SAMPLES));
 
-  function fixed({ form, plates }: Scene, samples: number): Program {
+  function fixed(scene: Scene, samples: number): Program {
+    const { form, plates } = scene;
     if (!specialize || plates.length === 0) return general();
-    // Two entries always, so the arrays keep their declared length.
-    const pair = (type: string, read: (plate: ScenePlate) => unknown) => {
-      const [a, b = a] = plates as [ScenePlate, ScenePlate?];
-      return `${type}[2](${read(a)}, ${read(b as ScenePlate)})`;
+    // Every entry is filled, so the arrays keep their declared length.
+    const each = (type: string, read: (plate: ScenePlate) => unknown) => {
+      const values = Array.from({ length: MAX_PLATES }, (_, i) =>
+        read(plates[i] ?? (plates[0] as ScenePlate)),
+      );
+      return `${type}[${MAX_PLATES}](${values.join(', ')})`;
     };
     const choices = {
       uForm: `${form}`,
       uPlateCount: `${plates.length}`,
-      uPattern: pair('int', (plate) => plate.pattern),
-      uBlend: pair('int', (plate) => plate.blend),
-      uByForm: pair('bool', (plate) => plate.byForm),
-      uInkCount: pair('int', (plate) => plate.inks.length),
+      uPattern: each('int', (plate) => plate.pattern),
+      uBlend: each('int', (plate) => plate.blend),
+      uByForm: each('bool', (plate) => plate.byForm),
+      uInkCount: each('int', (plate) => plate.inks.length),
+      uWaveCount: each('int', (plate) => plate.waveCount),
+      uGraded: each('bool', (plate) => plate.growth !== 0),
+      uMirrored: `${scene.mirror > 0}`,
+      uSplits: `${scene.split > 0}`,
+      uGrained: `${scene.grain > 0}`,
     };
     const key = `${samples} ${Object.values(choices).join(' ')}`;
     return programs.get(key) ?? compile(key, fragment(samples, choices));
@@ -160,6 +169,10 @@ export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Re
       gl.uniform1i(at('uBodyCount'), scene.bodyCount);
       gl.uniform4fv(at('uSines'), scene.sines);
       gl.uniform2f(at('uTone'), scene.toneBase, scene.toneScale);
+      gl.uniform1i(at('uMirrored'), Number(scene.mirror > 0));
+      gl.uniform1i(at('uSplits'), Number(scene.split > 0));
+      gl.uniform1i(at('uGrained'), Number(scene.grain > 0));
+      gl.uniform3f(at('uFinish'), scene.mirror, scene.split, scene.grain);
       gl.uniform1i(at('uPlateCount'), plates.length);
       if (plates.length) {
         gl.uniform1iv(
@@ -172,9 +185,19 @@ export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Re
           each((plate) => plate.pitch),
         );
         gl.uniform3fv(at('uPress'), each((p) => [p.weight, p.follow, p.swell]).flat());
-        gl.uniform1fv(
-          at('uArms'),
-          each((plate) => plate.arms),
+        gl.uniform4fv(at('uShape'), each((p) => [p.count, p.depth, p.shift, p.hub]).flat());
+        gl.uniform2fv(at('uGrade'), each((p) => [p.growth, p.scale]).flat());
+        gl.uniform1iv(
+          at('uGraded'),
+          each((plate) => Number(plate.growth !== 0)),
+        );
+        plates.forEach((plate, i) => {
+          waves.set(plate.waves, i * WAVES * 3);
+        });
+        gl.uniform3fv(at('uWaves'), waves);
+        gl.uniform1iv(
+          at('uWaveCount'),
+          each((plate) => plate.waveCount),
         );
         gl.uniform1iv(
           at('uBlend'),

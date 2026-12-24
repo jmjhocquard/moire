@@ -1,4 +1,4 @@
-import type { Composition, Form, Plate } from './composition';
+import type { Composition, Finish, Form, Plate } from './composition';
 
 export interface Study {
   id: string;
@@ -17,12 +17,17 @@ const PLATE: Plate = {
   weight: 50,
   follow: 100,
   swell: 0,
+  count: 0,
+  depth: 0,
+  grade: 0,
+  phase: 0,
   x: 0,
   y: 0,
   inks: ['#111111'],
   tone: 'turns',
   blend: 'cover',
 };
+export const WHOLE: Finish = { mirror: 0, split: 0, grain: 0 };
 const BACK: Plate = { ...PLATE, pitch: 100, on: false };
 
 function study(
@@ -33,7 +38,10 @@ function study(
   form: Partial<Form>,
   a: Partial<Plate>,
   b?: Partial<Plate>,
+  rest: { c?: Partial<Plate>; finish?: Partial<Finish> } = {},
 ): Study {
+  const over = (plate?: Partial<Plate>): Plate =>
+    plate ? { ...BACK, on: true, ...plate } : { ...BACK, inks: a.inks ?? PLATE.inks };
   return {
     id: name.toLowerCase().replace(/[^a-z]+/g, '-'),
     name,
@@ -43,7 +51,9 @@ function study(
       ground,
       form: { ...FORM, ...form },
       a: { ...PLATE, ...a },
-      b: b ? { ...BACK, on: true, ...b } : { ...BACK, inks: a.inks ?? PLATE.inks },
+      b: over(b),
+      c: over(rest.c),
+      finish: { ...WHOLE, ...rest.finish },
       moment: 0,
     },
   };
@@ -103,6 +113,7 @@ export const STUDIES: Study[] = [
     { kind: 'twist', amount: 46, size: 540, detail: 1 },
     {
       pattern: 'frames',
+      count: 4,
       pitch: 36,
       angle: 14,
       weight: 100,
@@ -145,8 +156,8 @@ export const STUDIES: Study[] = [
     '#ffffff',
     7,
     { kind: 'twist', amount: 38, size: 420, detail: 1 },
-    { pattern: 'rays', pitch: 36, follow: -100, inks: ['#000000'] },
-    { pattern: 'rays', follow: 100, inks: ['#ffffff'], blend: 'invert' },
+    { pattern: 'rays', pitch: 36, count: 67, follow: -100, inks: ['#000000'] },
+    { pattern: 'rays', count: 67, follow: 100, inks: ['#ffffff'], blend: 'invert' },
   ),
   study(
     'Night side',
@@ -186,7 +197,13 @@ export const STUDIES: Study[] = [
     '#f6efe0',
     7,
     { kind: 'twist', amount: 85, size: 460, detail: 1 },
-    { pattern: 'rays', pitch: 44, weight: 100, inks: ['#f04a23', '#f7b32b', '#0a7e8c', '#152a4e'] },
+    {
+      pattern: 'rays',
+      pitch: 44,
+      count: 56,
+      weight: 100,
+      inks: ['#f04a23', '#f7b32b', '#0a7e8c', '#152a4e'],
+    },
   ),
   study(
     'Phosphor',
@@ -235,6 +252,8 @@ export const STUDIES: Study[] = [
     { kind: 'silk', amount: 42, size: 1100, detail: 50 },
     {
       pattern: 'chevrons',
+      count: 9,
+      depth: 100,
       pitch: 34,
       angle: 90,
       weight: 100,

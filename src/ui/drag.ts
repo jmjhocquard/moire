@@ -1,17 +1,16 @@
-import type { Composition, Form, PlateId } from '../engine/composition';
-import { FORM_FIELDS, plateFields } from './copy';
+import { type Composition, type Form, PLATE_IDS, type PlateId } from '../engine/composition';
+import { formKeys, plateKeys } from '../engine/controls';
 
 /** What a drag on the artwork moves. */
 export type Target = 'form' | PlateId;
 
 /** What a drag really moves: the wanted target if it shows on screen, otherwise one that does. */
-export function targetOf(wanted: Target, { form, a, b }: Composition): Target | null {
-  const shows = {
-    form: form.kind !== 'flat' && (a.on || b.on),
-    a: a.on,
-    b: b.on,
-  };
-  return [wanted, 'form' as const, 'a' as const, 'b' as const].find((id) => shows[id]) ?? null;
+export function targetOf(wanted: Target, composition: Composition): Target | null {
+  const moves = (id: Target) =>
+    id === 'form'
+      ? PLATE_IDS.some((plate) => composition[plate].on) && formKeys(composition).includes('x')
+      : composition[id].on && plateKeys(id, composition).includes('x');
+  return [wanted, 'form' as const, ...PLATE_IDS].find(moves) ?? null;
 }
 
 /** How far the fingers went since they took hold. */
@@ -48,19 +47,20 @@ export function dragged(from: Composition, target: Target, { x, y, pinch }: Drag
     });
     if (target !== 'form') {
       const plate = from[target];
-      const turns = plateFields(target, plate.pattern).some(({ key }) => key === 'angle');
+      const keys = plateKeys(target, from);
+      const turns = keys.includes('angle');
       return {
         ...current,
         [target]: {
           ...current[target],
           ...moved(plate, x, y),
-          ...(pinch && { pitch: plate.pitch * pinch.spread }),
+          ...(pinch && keys.includes('pitch') && { pitch: plate.pitch * pinch.spread }),
           ...(pinch && turns && { angle: plate.angle + pinch.turn }),
         },
       };
     }
     const { form } = from;
-    const turns = FORM_FIELDS[form.kind].some(({ key }) => key === 'turn');
+    const turns = formKeys(from).includes('turn');
     const next = {
       ...current,
       form: {
@@ -73,7 +73,7 @@ export function dragged(from: Composition, target: Target, { x, y, pinch }: Drag
     const grain = grainOf(form);
     if (!grain) return next;
     const along = x * grain.x + y * grain.y;
-    for (const id of ['a', 'b'] as const) {
+    for (const id of PLATE_IDS) {
       if (!from[id].on) continue;
       next[id] = { ...current[id], ...moved(from[id], along * grain.x, along * grain.y) };
     }

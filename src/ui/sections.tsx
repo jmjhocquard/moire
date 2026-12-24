@@ -9,23 +9,30 @@ import {
   FORMS,
   MAX_SEED,
   PATTERNS,
-  PLATE_RANGES,
+  PLATE_IDS,
   type PlateId,
   POSITION,
+  plateRange,
   TONES,
 } from '../engine/composition';
+import {
+  chooseForm,
+  choosePattern,
+  FORM_DEFAULTS,
+  formKeys,
+  plateKeys,
+  usesSeed,
+} from '../engine/controls';
 import { fringeSpacing } from '../engine/measure';
 import { applyPalette, PALETTES } from '../engine/variation';
 import { Choice } from './Choice';
 import {
   BLEND_NAMES,
-  FORM_DEFAULTS,
-  FORM_FIELDS,
   FORM_NAMES,
+  formFields,
   PATTERN_NAMES,
   plateFields,
   TONE_NAMES,
-  usesSeed,
 } from './copy';
 import type { Target } from './drag';
 import { Ink, Inks, usedColors } from './Inks';
@@ -112,7 +119,7 @@ function Position({ subject, x, y, active, onActivate, onChange }: PositionProps
 }
 
 export function FormSection({ studio, target, onTarget }: SectionProps) {
-  const { composition, base, editForm, setKind, setSeed } = studio;
+  const { composition, base, edit, editForm, setSeed } = studio;
   const { form, seed } = composition;
   const ranges = FORM_RANGES[form.kind];
   const origins =
@@ -129,7 +136,7 @@ export function FormSection({ studio, target, onTarget }: SectionProps) {
         value={form.kind}
         options={FORM_OPTIONS}
         onChange={(kind) => {
-          setKind(kind, FORM_DEFAULTS[kind]);
+          edit('kind', (current) => chooseForm(current, kind));
           onTarget('form');
         }}
       />
@@ -141,7 +148,7 @@ export function FormSection({ studio, target, onTarget }: SectionProps) {
               : 'Nothing bends. Print both plates to see them interfere.'}
           </p>
         )}
-        {FORM_FIELDS[form.kind].map(({ key, label, unit }) => (
+        {formFields(composition).map(({ key, label, unit }) => (
           <Row
             key={key}
             subject="Form"
@@ -153,7 +160,7 @@ export function FormSection({ studio, target, onTarget }: SectionProps) {
             onChange={(value) => editForm({ [key]: value })}
           />
         ))}
-        {usesSeed(form) && (
+        {usesSeed(composition) && (
           <div className="row position">
             <span className="row-label" aria-hidden="true">
               Layout
@@ -178,7 +185,7 @@ export function FormSection({ studio, target, onTarget }: SectionProps) {
             </span>
           </div>
         )}
-        {form.kind !== 'flat' && (
+        {formKeys(composition).includes('x') && (
           <Position
             subject="Form"
             x={form.x}
@@ -214,9 +221,8 @@ interface PlateSectionProps extends SectionProps {
 
 export function PlateSection(props: PlateSectionProps) {
   const { studio, id, onPlate, target, onTarget, withColor } = props;
-  const { composition, base, editPlate } = studio;
+  const { composition, base, edit, editPlate } = studio;
   const plate = composition[id];
-  const other = id === 'a' ? 'b' : 'a';
   const name = `Plate ${id.toUpperCase()}`;
   const power = useRef<HTMLElement>(null);
   const tab = (value: PlateId) => {
@@ -229,7 +235,7 @@ export function PlateSection(props: PlateSectionProps) {
         <Choice
           label="Plate to edit"
           value={id}
-          options={[tab('a'), tab('b')]}
+          options={PLATE_IDS.map(tab)}
           onChange={(next: PlateId) => {
             onPlate(next);
             if (target !== 'form') onTarget(next);
@@ -257,10 +263,12 @@ export function PlateSection(props: PlateSectionProps) {
             label={`${name} pattern`}
             value={plate.pattern}
             options={PATTERN_OPTIONS}
-            onChange={(pattern) => editPlate(id, { pattern })}
+            onChange={(pattern) =>
+              edit(`${id} pattern`, (current) => choosePattern(current, id, pattern))
+            }
           />
           <div className="rows">
-            {plateFields(id, plate.pattern).map(({ key, label, unit }) => (
+            {plateFields(id, composition).map(({ key, label, unit }) => (
               <Row
                 key={key}
                 subject={name}
@@ -268,18 +276,20 @@ export function PlateSection(props: PlateSectionProps) {
                 unit={unit}
                 value={plate[key]}
                 origin={base[id][key]}
-                range={PLATE_RANGES[id][key]}
+                range={plateRange(id, plate, key)}
                 onChange={(value) => editPlate(id, { [key]: value })}
               />
             ))}
-            <Position
-              subject={name}
-              x={plate.x}
-              y={plate.y}
-              active={target === id}
-              onActivate={() => onTarget(id)}
-              onChange={(change) => editPlate(id, change)}
-            />
+            {plateKeys(id, composition).includes('x') && (
+              <Position
+                subject={name}
+                x={plate.x}
+                y={plate.y}
+                active={target === id}
+                onActivate={() => onTarget(id)}
+                onChange={(change) => editPlate(id, change)}
+              />
+            )}
           </div>
           {withColor && <PlateColor studio={studio} id={id} />}
           <FringeReading composition={composition} />
@@ -288,9 +298,8 @@ export function PlateSection(props: PlateSectionProps) {
         <div className="plate-off">
           <p>
             {id === 'a'
-              ? 'Plate A is off. Its spacing and angle still set those of plate B.'
-              : 'Plate B is off. Print it over plate A to see the two interfere.'}
-            {target === other && ` Dragging moves plate ${other.toUpperCase()}.`}
+              ? 'Plate A is off. Its spacing and angle still set those of the other plates.'
+              : `Plate ${id.toUpperCase()} is off. Print it over plate A to see them interfere.`}
           </p>
           <button
             type="button"

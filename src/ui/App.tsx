@@ -26,7 +26,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type Composition, MAX_SEED, type PlateId } from '../engine/composition';
+import { type Composition, MAX_SEED, PLATE_IDS, type PlateId } from '../engine/composition';
 import { download, type PngSize, pngBlob, svgBlob, traceSvg } from '../engine/export';
 import { encode } from '../engine/share';
 import { STUDIES } from '../engine/studies';
@@ -97,8 +97,10 @@ export function App() {
 
   const name = titleOf(study, composition);
   const theme = useMemo(() => themeOf(composition), [composition]);
-  const { a, b, form } = composition;
-  const canMove = (a.on || b.on) && (form.kind !== 'flat' || (a.on && b.on));
+  const printed = PLATE_IDS.filter((id) => composition[id].on);
+  const canMove =
+    printed.length > 0 &&
+    (composition.form.kind !== 'flat' || composition.b.on || composition.c.on);
   const moving = playing && canMove;
   const target = targetOf(wanted, composition);
 
@@ -131,7 +133,7 @@ export function App() {
     if (opened.current === base) return;
     opened.current = base;
     setWanted('form');
-    setPlate(targetOf('a', base) === 'b' ? 'b' : 'a');
+    setPlate(PLATE_IDS.find((id) => base[id].on) ?? 'a');
   }, [base]);
 
   useEffect(() => {
@@ -438,7 +440,7 @@ export function App() {
               </Tabs.Panel>
               <Tabs.Panel value="color" className="page">
                 <ColorSection studio={studio}>
-                  {(['a', 'b'] as const).map((id) => (
+                  {PLATE_IDS.map((id) => (
                     <div key={id} className="plate-inks">
                       <h4>
                         Plate {id.toUpperCase()}

@@ -1,11 +1,14 @@
 import { type Rgb, toRgb } from './color';
 import {
   bend,
-  HUB_PITCH,
-  isGrid,
+  type Cell,
+  cellAt,
+  isCells,
+  onGrid,
   onPlate,
+  type Point,
   phaseOf,
-  restingHeight,
+  reflect,
   toneAt,
   weightAt,
 } from './field';
@@ -13,36 +16,39 @@ import type { Scene, ScenePlate } from './resolve';
 
 const wrap = (index: number, count: number) => ((index % count) + count) % count;
 
-/** The ink a plate leaves at a point of the sheet, or null where it leaves none. */
-export function inkAt(scene: Scene, plate: ScenePlate, x: number, y: number): string | null {
-  const bent = { x: 0, y: 0, height: 0 };
-  const point = { x: 0, y: 0 };
-  bend(scene, x, y, bent);
-  onPlate(plate, x, y, bent, point);
-  const count = plate.inks.length;
-  const inkOf = (turn: number, height: number) =>
-    plate.inks[
-      plate.byForm ? Math.floor(toneAt(scene, plate, height)) : wrap(turn, count)
-    ] as string;
-  if (isGrid(plate)) {
-    const column = Math.floor(point.x);
-    const row = Math.floor(point.y);
-    const dx = Math.abs(point.x - column - 0.5);
-    const dy = Math.abs(point.y - row - 0.5);
-    const height = restingHeight(scene, plate, column, row);
-    const reach = weightAt(plate, height) / 2;
-    if (plate.pattern === 6) {
-      return Math.hypot(dx, dy) < reach ? inkOf(column + row, height) : null;
-    }
-    if ((column + row) % 2 !== 0 || Math.max(dx, dy) >= reach) return null;
-    return inkOf((column + row) / 2, height);
+// Reused between calls to spare the garbage collector.
+const spotOn: Point = { x: 0, y: 0 };
+const cell: Cell = { turn: 0, height: 0, gap: 0 };
+
+/** Which of its inks a plate leaves at a point of the plate, or -1 where it leaves none. */
+export function inkOn(scene: Scene, plate: ScenePlate, point: Point, height: number): number {
+  const inkOf = (turn: number, at: number) =>
+    plate.byForm ? Math.floor(toneAt(scene, plate, at)) : wrap(turn, plate.inks.length);
+  if (Math.hypot(point.x, point.y) * plate.pitch < plate.hub) return -1;
+  if (isCells(plate)) {
+    onGrid(plate, point.x, point.y, spotOn);
+    cellAt(scene, plate, spotOn.x, spotOn.y, cell);
+    return cell.gap < 0 ? inkOf(cell.turn, cell.height) : -1;
   }
-  const phase = phaseOf(plate, point.x, point.y);
+  const phase = phaseOf(plate, point.x, point.y, height);
   const nearest = Math.round(phase);
-  if (Math.abs(phase - nearest) >= weightAt(plate, bent.height) / 2) return null;
-  const hub = plate.pattern === 4 ? (HUB_PITCH * plate.arms) / (Math.PI * 2 * plate.pitch) : 0;
-  if (Math.hypot(point.x, point.y) < hub) return null;
-  return inkOf(nearest, bent.height);
+  return Math.abs(phase - nearest) < weightAt(plate, height) / 2 ? inkOf(nearest, height) : -1;
+}
+
+/** Side of a speck of bare paper, in units. */
+export const SPECK = 1.6;
+/** Share of the ink that full grain takes away. */
+export const BARE = 0.55;
+
+/** The same whole-number hash as in the shader, from 0 to 1. */
+function speck(x: number, y: number, plate: number): number {
+  let h =
+    Math.imul(Math.floor(x / SPECK), 0x8da6b343) ^
+    Math.imul(Math.floor(y / SPECK), 0xd8163841) ^
+    Math.imul(plate + 1, 0xcb1ab31f);
+  h = Math.imul(h ^ (h >>> 13), 0x5bd1e995);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 16)) >>> 8) / 16777216;
 }
 
 function press(blend: number, below: number, above: number): number {
@@ -52,14 +58,30 @@ function press(blend: number, below: number, above: number): number {
   return Math.abs(below - above);
 }
 
+/** How far the print of one color channel is shifted, in repeats. */
+export const slipOf = (scene: Scene, channel: number) => ((channel - 1) * scene.split) / 2;
+
 /** The color at one point of the sheet, without smoothing: what the shader averages. */
 export function paint(scene: Scene, x: number, y: number): Rgb {
-  let sheet = toRgb(scene.ground);
-  for (const plate of scene.plates) {
-    const ink = inkAt(scene, plate, x, y);
-    if (!ink) continue;
-    const above = toRgb(ink);
-    sheet = sheet.map((below, i) => press(plate.blend, below, above[i] as number)) as Rgb;
-  }
+  const spot = { x: 0, y: 0 };
+  const bent = { x: 0, y: 0, height: 0 };
+  const point = { x: 0, y: 0 };
+  reflect(scene, x, y, spot);
+  bend(scene, spot.x, spot.y, bent);
+  const sheet = toRgb(scene.ground);
+  scene.plates.forEach((plate, i) => {
+    if (scene.grain > 0 && speck(x, y, i) < scene.grain * BARE) return;
+    onPlate(plate, spot.x, spot.y, bent, point);
+    let ink = -1;
+    for (let channel = 0; channel < 3; channel++) {
+      if (scene.split > 0) {
+        const slipped = { ...plate, shift: plate.shift + slipOf(scene, channel) };
+        ink = inkOn(scene, slipped, point, bent.height);
+      } else if (channel === 0) ink = inkOn(scene, plate, point, bent.height);
+      if (ink < 0) continue;
+      const above = toRgb(plate.inks[ink] as string)[channel] as number;
+      sheet[channel] = press(plate.blend, sheet[channel] as number, above);
+    }
+  });
   return sheet;
 }

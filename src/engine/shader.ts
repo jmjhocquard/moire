@@ -1,6 +1,7 @@
 import { RAMP_STEPS } from './color';
-import { CHEVRON, HUB_PITCH } from './field';
-import { MAX_BODIES, SINES } from './resolve';
+import { SHEET } from './composition';
+import { BARE, SPECK } from './paint';
+import { MAX_BODIES, MAX_PLATES, SINES, WAVES } from './resolve';
 
 export const VERTEX = `#version 300 es
 void main() {
@@ -8,7 +9,19 @@ void main() {
 }`;
 
 /** Choices that can be fixed when the shader is compiled. Fixing them more than halves the work. */
-const CHOICES = ['uForm', 'uPlateCount', 'uPattern', 'uBlend', 'uByForm', 'uInkCount'] as const;
+const CHOICES = [
+  'uForm',
+  'uPlateCount',
+  'uPattern',
+  'uBlend',
+  'uByForm',
+  'uInkCount',
+  'uWaveCount',
+  'uGraded',
+  'uMirrored',
+  'uSplits',
+  'uGrained',
+] as const;
 export type Choices = Record<(typeof CHOICES)[number], string>;
 
 const float = (value: number) => (Number.isInteger(value) ? `${value}.0` : `${value}`);
@@ -18,20 +31,20 @@ export function fragment(samples: number, choices?: Choices): string {
   let source = FRAGMENT.replace('uniform int uSamples', `const int uSamples = ${samples}`);
   if (!choices) return source;
   for (const name of CHOICES) {
-    const declaration = new RegExp(`uniform (\\w+) ${name}(\\[2\\])?;`);
+    const declaration = new RegExp(`uniform (\\w+) ${name}(\\[${MAX_PLATES}\\])?;`);
     source = source.replace(declaration, `const $1 ${name}$2 = ${choices[name]};`);
   }
   return source;
 }
 
-/** The functions down to `phaseOf` mirror `field.ts`. Change both together. */
+/** The functions mirror `field.ts` and `paint.ts`. Change them together. */
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
 
 const float PI = ${Math.PI};
 const float TAU = ${Math.PI * 2};
-const float CHEVRON = ${float(CHEVRON)};
+const float HEX = ${Math.sqrt(3) / 2};
 
 // Left and top of the view in units, units per pixel, and the height of the view in pixels.
 uniform vec4 uView;
@@ -52,15 +65,28 @@ uniform vec4 uSines[${SINES}];
 uniform vec2 uTone;
 
 uniform int uPlateCount;
-uniform int uPattern[2];
-uniform vec4 uPlace[2];
-uniform float uPitch[2];
-uniform vec3 uPress[2];
-uniform float uArms[2];
-uniform int uBlend[2];
-uniform bool uByForm[2];
-uniform int uInkCount[2];
-uniform vec3 uInks[${RAMP_STEPS * 2}];
+uniform int uPattern[${MAX_PLATES}];
+uniform vec4 uPlace[${MAX_PLATES}];
+uniform float uPitch[${MAX_PLATES}];
+uniform vec3 uPress[${MAX_PLATES}];
+// Count, depth, shift and radius of the open center.
+uniform vec4 uShape[${MAX_PLATES}];
+uniform vec2 uGrade[${MAX_PLATES}];
+uniform bool uGraded[${MAX_PLATES}];
+uniform vec3 uWaves[${WAVES * MAX_PLATES}];
+uniform int uWaveCount[${MAX_PLATES}];
+uniform int uBlend[${MAX_PLATES}];
+uniform bool uByForm[${MAX_PLATES}];
+uniform int uInkCount[${MAX_PLATES}];
+uniform vec3 uInks[${RAMP_STEPS * MAX_PLATES}];
+uniform bool uMirrored;
+uniform bool uSplits;
+uniform bool uGrained;
+// Mirrors, repeats between the red and the blue print, and grain.
+uniform vec3 uFinish;
+
+// How far the print of the current color channel is shifted, in repeats.
+float slip = 0.0;
 
 out vec4 color;
 
@@ -151,12 +177,50 @@ vec3 well(vec2 p) {
   return sum;
 }
 
+vec3 marble(vec2 p) {
+  vec2 u = p / uSize;
+  vec2 v = u;
+  for (int i = 0; i < 3; i++) v = u + uDetail * 0.8 * vec2(swell(0, v), swell(3, v));
+  float height = swell(6, v);
+  return vec3(uAmount * uSize * 0.4 * vec2(height, swell(9, v)), height);
+}
+
+vec3 lattice(vec2 p) {
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < uBodyCount; i++) {
+    vec4 w = uSines[i];
+    float phase = TAU * dot(w.xy, p) / uSize + w.z;
+    sum += w.w * vec3(w.xy * uAmount * uSize * 0.6 * sin(phase), cos(phase));
+  }
+  return sum;
+}
+
+vec3 horizon(vec2 p) {
+  float near = sqrt(p.y * p.y + uSize * uSize);
+  float far = (${float(SHEET / 2)} + uSize) / near;
+  float sway = 0.15 * uSize * sin(uTime) * (far - 1.0);
+  vec2 move = vec2(p.x * (far - 1.0) + sway, ${float(SHEET / 2)} * (far - 1.0) - p.y);
+  return vec3(uAmount * move, 1.0 - 2.0 * uSize / near);
+}
+
+vec2 reflected(vec2 p) {
+  float wedge = PI / uFinish.x;
+  float turned = atan(p.x, -p.y) + wedge;
+  float angle = abs(turned - 2.0 * wedge * floor(turned / (2.0 * wedge)) - wedge);
+  return length(p) * vec2(sin(angle), -cos(angle));
+}
+
 vec3 bend(vec2 p) {
   vec3 b = vec3(0.0);
-  if (uForm == 1 || uForm == 2 || uForm == 4) {
+  if (uForm == 1 || uForm == 2 || uForm == 4 || uForm >= 8) {
     vec2 d = p - uCenter;
     vec2 q = vec2(dot(d, uTurn), d.y * uTurn.x - d.x * uTurn.y);
-    b = uForm == 1 ? wave(q) : uForm == 2 ? silk(q) : fold(q);
+    if (uForm == 1) b = wave(q);
+    else if (uForm == 2) b = silk(q);
+    else if (uForm == 4) b = fold(q);
+    else if (uForm == 8) b = marble(q);
+    else if (uForm == 9) b = lattice(q);
+    else b = horizon(q);
     b.xy = vec2(b.x * uTurn.x - b.y * uTurn.y, b.x * uTurn.y + b.y * uTurn.x);
   } else if (uForm == 3) b = lens(p);
   else if (uForm == 5) b = twist(p);
@@ -166,14 +230,49 @@ vec3 bend(vec2 p) {
   return b;
 }
 
-float phaseOf(int pattern, float arms, vec2 q) {
-  switch (pattern) {
-    case 0: return q.y;
-    case 1: return q.y + CHEVRON * abs(fract(q.x / CHEVRON) - 0.5);
-    case 2: return length(q);
-    case 3: return length(q) + atan(q.y, q.x) / TAU * arms;
-    case 4: return atan(q.y, q.x) / TAU * arms;
-    default: return max(abs(q.x), abs(q.y));
+float grade(int plate, float v) {
+  if (!uGraded[plate]) return v;
+  vec2 g = uGrade[plate];
+  return sign(v) * g.y * (exp(g.x * abs(v)) - 1.0) / g.x;
+}
+
+float ungrade(int plate, float u) {
+  if (!uGraded[plate]) return u;
+  vec2 g = uGrade[plate];
+  return sign(u) * log(max(1.0 + abs(u) * g.x / g.y, 1e-4)) / g.x;
+}
+
+float framed(vec2 q, float sides) {
+  if (sides == 4.0) return max(abs(q.x), abs(q.y));
+  float sector = TAU / sides;
+  float angle = atan(q.x, -q.y) + sector / 2.0;
+  return length(q) * cos(angle - sector * floor(angle / sector) - sector / 2.0);
+}
+
+float rank(int plate, vec2 q) {
+  float sum = 0.0;
+  for (int i = 0; i < uWaveCount[plate]; i++) {
+    vec3 w = uWaves[plate * ${WAVES} + i];
+    sum += cos(TAU * dot(w.xy, q) + w.z);
+  }
+  return 1.0 / (1.0 + exp(-1.702 * sum * sqrt(2.0 / float(uWaveCount[plate]))));
+}
+
+float phaseOf(int plate, vec2 q, float height) {
+  float count = uShape[plate].x;
+  float depth = uShape[plate].y;
+  float shift = uShape[plate].z + slip;
+  switch (uPattern[plate]) {
+    case 0: return grade(plate, q.y) + shift;
+    case 1: return grade(plate, q.y) + depth * count * abs(fract(q.x / count) - 0.5) + shift;
+    case 2: return grade(plate, length(q)) - shift;
+    case 3: return grade(plate, length(q)) + atan(q.y, q.x) / TAU * count - shift;
+    case 4: return atan(q.y, q.x) / TAU * count - shift;
+    case 5: return grade(plate, framed(q, count)) - shift;
+    case 8: return grade(plate, length(q) / (1.0 + depth * cos(count * atan(q.y, q.x)))) - shift;
+    case 9: return (height * 0.5 + 0.5) * count - shift;
+    case 10: return count * 0.5 * (1.0 - rank(plate, q)) - shift;
+    default: return depth * 0.5 * (1.0 - rank(plate, q)) - shift;
   }
 }
 
@@ -201,45 +300,106 @@ float pulses(float x, float w) {
 }
 
 vec4 stripes(int plate, vec2 q, float height) {
-  float phase = phaseOf(uPattern[plate], uArms[plate], q);
+  float phase = phaseOf(plate, q, height);
   vec2 slope = vec2(dFdx(phase), dFdy(phase));
   // The angle jumps by whole turns where the circle closes; the pattern does not.
-  if (uPattern[plate] == 3 || uPattern[plate] == 4) slope -= uArms[plate] * round(slope / uArms[plate]);
+  if (uPattern[plate] == 3 || uPattern[plate] == 4) slope -= uShape[plate].x * round(slope / uShape[plate].x);
   float spread = max(length(slope) / float(uSamples), 1e-4);
   float w = weightAt(plate, height);
   float cover = (pulses(phase + spread / 2.0, w) - pulses(phase - spread / 2.0, w)) / spread;
-  if (uPattern[plate] == 4) {
-    float hub = ${float(HUB_PITCH)} * uArms[plate] / TAU;
-    cover *= smoothstep(-0.5, 0.5, (length(q) * uPitch[plate] - hub) / uView.z);
-  }
   return vec4(inkFor(plate, round(phase), height), cover);
 }
 
-vec4 cells(int plate, vec2 q) {
-  vec2 slopeX = dFdx(q) / float(uSamples);
-  vec2 slopeY = dFdy(q) / float(uSamples);
-  vec2 cell = floor(q);
-  vec2 d = q - cell - 0.5;
-  // Every dot is one size and one color, taken from the height where its center rests.
-  vec2 rest = (cell + 0.5) * uPitch[plate];
+vec2 onGrid(int plate, vec2 q) {
+  float shift = uShape[plate].z + slip;
+  if (uPattern[plate] == 14) {
+    float around = uShape[plate].x / TAU;
+    return vec2(atan(q.y, q.x), -log(max(length(q) * uPitch[plate], 1e-3))) * around + vec2(0.0, shift);
+  }
+  if (uPattern[plate] == 13) return q + vec2(0.0, shift * 1.5);
+  return vec2(grade(plate, q.x), grade(plate, q.y) + shift);
+}
+
+// Every shape is one size and one color, taken from the height where its center rests.
+float restingHeight(int plate, vec2 g) {
+  float shift = uShape[plate].z + slip;
+  vec2 q;
+  if (uPattern[plate] == 14) {
+    float across = TAU / uShape[plate].x;
+    q = exp((shift - g.y) * across) / uPitch[plate] * vec2(cos(g.x * across), sin(g.x * across));
+  } else if (uPattern[plate] == 13) q = g - vec2(0.0, shift * 1.5);
+  else q = vec2(ungrade(plate, g.x), ungrade(plate, g.y - shift));
+  q *= uPitch[plate];
   vec4 place = uPlace[plate];
-  float height = bend(place.xy + vec2(rest.x * place.z - rest.y * place.w, rest.x * place.w + rest.y * place.z)).z;
-  float reach = weightAt(plate, height) / 2.0;
+  return bend(place.xy + vec2(q.x * place.z - q.y * place.w, q.x * place.w + q.y * place.z)).z;
+}
+
+vec4 cells(int plate, vec2 raw) {
+  vec2 g = onGrid(plate, raw);
+  vec2 slopeX = dFdx(g);
+  vec2 slopeY = dFdy(g);
+  if (uPattern[plate] == 14) {
+    slopeX.x -= uShape[plate].x * round(slopeX.x / uShape[plate].x);
+    slopeY.x -= uShape[plate].x * round(slopeY.x / uShape[plate].x);
+  }
   float gap;
   vec2 away;
-  float index = cell.x + cell.y;
-  if (uPattern[plate] == 6) {
-    float r = length(d);
-    away = d / max(r, 1e-4);
-    gap = r - reach;
+  float turn;
+  float height;
+  float reach;
+  if (uPattern[plate] == 13) {
+    vec2 size = vec2(HEX, 1.5);
+    vec2 a = g - floor(g / size + 0.5) * size;
+    vec2 b = g - (floor(g / size) + 0.5) * size;
+    vec2 d = dot(a, a) < dot(b, b) ? a : b;
+    float face = floor(fract(atan(d.x, -d.y) / TAU + 1.0 / 6.0) * 3.0);
+    float c = cos(face * TAU / 3.0), s = sin(face * TAU / 3.0);
+    vec2 e = vec2(d.x * c + d.y * s, d.y * c - d.x * s + 0.25);
+    turn = face;
+    height = restingHeight(plate, g - d + 0.25 * vec2(s, -c));
+    reach = weightAt(plate, height) * (uInkCount[plate] == 1 ? 1.0 - 0.32 * face : 1.0);
+    gap = dot(abs(e), vec2(0.5, HEX)) - HEX / 4.0 * reach;
+    vec2 n = vec2(e.x < 0.0 ? -0.5 : 0.5, e.y < 0.0 ? -HEX : HEX);
+    away = vec2(n.x * c - n.y * s, n.x * s + n.y * c);
   } else {
-    if (index - 2.0 * floor((index + 0.5) / 2.0) > 0.5) return vec4(0.0);
-    index /= 2.0;
-    away = abs(d.x) > abs(d.y) ? vec2(sign(d.x), 0.0) : vec2(0.0, sign(d.y));
-    gap = max(abs(d.x), abs(d.y)) - reach;
+    vec2 cell = floor(g);
+    vec2 d = g - cell - 0.5;
+    float sum = cell.x + cell.y;
+    turn = uPattern[plate] == 7 ? sum / 2.0 : uPattern[plate] == 14 ? cell.y : sum;
+    if ((uPattern[plate] == 7 || uPattern[plate] == 14) && sum - 2.0 * floor((sum + 0.5) / 2.0) > 0.5)
+      return vec4(0.0);
+    height = restingHeight(plate, cell + 0.5);
+    reach = weightAt(plate, height) / 2.0;
+    if (uPattern[plate] == 6) {
+      float r = length(d);
+      away = d / max(r, 1e-4);
+      gap = r - reach;
+    } else if (uPattern[plate] == 12) {
+      float half_ = uShape[plate].y / 2.0;
+      vec2 lean = vec2(cos(height * PI / 2.0), sin(height * PI / 2.0));
+      float along = dot(d, lean);
+      float thick = min(reach, half_);
+      vec2 rest = d - lean * clamp(along, thick - half_, half_ - thick);
+      float r = length(rest);
+      away = rest / max(r, 1e-4);
+      gap = r - thick;
+    } else {
+      away = abs(d.x) > abs(d.y) ? vec2(sign(d.x), 0.0) : vec2(0.0, sign(d.y));
+      gap = max(abs(d.x), abs(d.y)) - reach;
+    }
   }
-  float spread = max(length(vec2(dot(away, slopeX), dot(away, slopeY))), 1e-4);
-  return vec4(inkFor(plate, index, height), reach > 0.0 ? clamp(0.5 - gap / spread, 0.0, 1.0) : 0.0);
+  // Full faces of cubes meet, so nothing may show through between them.
+  if (uPattern[plate] == 13 && reach > 0.995) return vec4(inkFor(plate, turn, height), 1.0);
+  float spread = max(length(vec2(dot(away, slopeX), dot(away, slopeY))) / float(uSamples), 1e-4);
+  return vec4(inkFor(plate, turn, height), reach > 0.0 ? clamp(0.5 - gap / spread, 0.0, 1.0) : 0.0);
+}
+
+float speck(vec2 p, int plate) {
+  ivec2 at = ivec2(floor(p / ${float(SPECK)}));
+  uint h = (uint(at.x) * 0x8da6b343u) ^ (uint(at.y) * 0xd8163841u) ^ (uint(plate + 1) * 0xcb1ab31fu);
+  h = (h ^ (h >> 13)) * 0x5bd1e995u;
+  h = (h ^ (h >> 15)) * 0x2c1b3c6du;
+  return float((h ^ (h >> 16)) >> 8) / 16777216.0;
 }
 
 vec3 press(int blend, vec3 below, vec4 ink) {
@@ -250,13 +410,36 @@ vec3 press(int blend, vec3 below, vec4 ink) {
   return mix(below, above, ink.a);
 }
 
+vec4 inked(int plate, vec2 q, float height) {
+  vec4 ink = uPattern[plate] < 6 || (uPattern[plate] > 7 && uPattern[plate] < 12)
+    ? stripes(plate, q, height)
+    : cells(plate, q);
+  if (uPattern[plate] == 4 || uPattern[plate] == 14)
+    ink.a *= smoothstep(-0.5, 0.5, (length(q) * uPitch[plate] - uShape[plate].w) / uView.z);
+  return ink;
+}
+
 vec3 paint(vec2 p) {
-  vec3 b = bend(p);
+  vec2 at = uMirrored ? reflected(p) : p;
+  vec3 b = bend(at);
   vec3 sheet = uGround;
   for (int i = 0; i < uPlateCount; i++) {
-    vec2 d = p + uPress[i].y * b.xy - uPlace[i].xy;
+    vec2 d = at + uPress[i].y * b.xy - uPlace[i].xy;
     vec2 q = vec2(dot(d, uPlace[i].zw), d.y * uPlace[i].z - d.x * uPlace[i].w) / uPitch[i];
-    sheet = press(uBlend[i], sheet, uPattern[i] < 6 ? stripes(i, q, b.z) : cells(i, q));
+    float bare = uGrained && speck(p, i) < uFinish.z * ${float(BARE)} ? 0.0 : 1.0;
+    if (!uSplits) {
+      vec4 ink = inked(i, q, b.z);
+      sheet = press(uBlend[i], sheet, vec4(ink.rgb, ink.a * bare));
+    } else {
+      vec3 above = sheet;
+      for (int k = 0; k < 3; k++) {
+        slip = float(k - 1) * uFinish.y / 2.0;
+        vec4 ink = inked(i, q, b.z);
+        above[k] = press(uBlend[i], sheet, vec4(ink.rgb, ink.a * bare))[k];
+      }
+      slip = 0.0;
+      sheet = above;
+    }
   }
   return sheet;
 }

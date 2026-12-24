@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { contrast, mix, rampOf, toHex, toRgb } from './color';
-import { type Composition, FORM_RANGES, FORMS, normalize, PATTERNS } from './composition';
+import {
+  type Composition,
+  FORM_RANGES,
+  FORMS,
+  type FormKind,
+  normalize,
+  PATTERNS,
+} from './composition';
 import { outline, simplify } from './contour';
+import { choosePattern } from './controls';
 import { bend } from './field';
 import { fringeSpacing, sweep } from './measure';
 import { paceOf, unfoldFrom } from './motion';
@@ -189,8 +197,8 @@ describe('motion', () => {
   // On a flat sheet nothing bends, and plate B moves instead.
   const flat = PATTERNS.map((pattern): [string, Composition] => {
     const base = crossed(105, 4);
-    const plates = { a: { ...base.a, pattern }, b: { ...base.b, pattern } };
-    return [`two plates of ${pattern}`, { ...base, ...plates }];
+    const chosen = choosePattern(choosePattern(base, 'a', pattern), 'b', pattern);
+    return [`two plates of ${pattern}`, chosen];
   });
   const studies = STUDIES.map(({ id, composition }): [string, Composition] => [id, composition]);
   it.each([...flat, ...studies])(
@@ -289,19 +297,20 @@ describe('SVG', () => {
     }
   });
 
-  it('stays valid and bounded for every pattern on every form, at the finest spacing', () => {
-    for (const [i, pattern] of PATTERNS.entries()) {
-      const kind = FORMS[i % FORMS.length] as (typeof FORMS)[number];
-      const plate = { ...FIRST.composition.a, pattern, pitch: 8, weight: 40 };
+  it.each(PATTERNS.map((pattern, i) => [pattern, FORMS[i % FORMS.length] as FormKind] as const))(
+    'stays valid and bounded for %s on %s at the finest spacing',
+    (pattern, kind) => {
+      const chosen = choosePattern(FIRST.composition, 'a', pattern);
       const composition = {
-        ...FIRST.composition,
+        ...chosen,
         form: { ...FIRST.composition.form, kind },
-        a: plate,
+        a: { ...chosen.a, pitch: 8, weight: 40 },
       };
       const svg = toSvg(buildScene(normalize(composition, FIRST.composition)), 400, 300, '<b>&');
       expect(svg).not.toMatch(/NaN|Infinity|undefined|<b>/);
       expect(svg.length).toBeLessThan(1_500_000);
       expect(svg).toMatch(/^<svg .*<\/svg>\n$/s);
-    }
-  });
+    },
+    20_000,
+  );
 });

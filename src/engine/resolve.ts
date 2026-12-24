@@ -5,15 +5,25 @@ import {
   FORMS,
   type FormKind,
   PATTERNS,
+  type Pattern,
+  PLATE_IDS,
   type Plate,
   type PlateId,
 } from './composition';
+import { bend } from './field';
 import { createRandom } from './random';
 
 export const MAX_BODIES = 5;
 export const SINES = 12;
+/** Plane waves that make up a labyrinth or a crystal. */
+export const WAVES = 14;
+export const MAX_PLATES = 3;
+/** Rays and tiles closer together than this, in units, leave the center open. */
+const HUB_PITCH = 1.5;
+/** Where a graded pattern has its own spacing, in units from its center. */
+const GRADE_REACH = 500;
 
-/** A plate with plate B's relative values worked out. */
+/** A plate with the values that are relative to plate A worked out. */
 export interface ScenePlate {
   id: PlateId;
   /** Index into PATTERNS. */
@@ -31,8 +41,19 @@ export interface ScenePlate {
   byForm: boolean;
   /** Index into BLENDS. */
   blend: number;
-  /** Number of rays, or arms of a spiral. */
-  arms: number;
+  /** Rays, arms, sides, petals, levels, bands or sectors. */
+  count: number;
+  depth: number;
+  /** Growth and scale of the curve that packs repeats closer. A growth of 0 keeps them even. */
+  growth: number;
+  scale: number;
+  /** How far the pattern moved along itself, in repeats. */
+  shift: number;
+  /** Radius of the open center of rays and tunnels, in units on the plate. */
+  hub: number;
+  /** Wave vector x and y, and phase, of a labyrinth or crystal. */
+  waves: Float32Array;
+  waveCount: number;
 }
 
 /**
@@ -60,6 +81,11 @@ export interface Scene {
   /** Turns a height into a position along the inks: `toneBase + toneScale * height`. */
   toneBase: number;
   toneScale: number;
+  /** Mirrors through the center, or 0. */
+  mirror: number;
+  /** Repeats between the red and the blue print. */
+  split: number;
+  grain: number;
   plates: ScenePlate[];
 }
 
@@ -74,8 +100,14 @@ function isClear(bodies: Float32Array, placed: number, x: number, y: number, rad
   return true;
 }
 
-function placeBodies(composition: Composition, bodies: Float32Array, time: number): number {
+function placeBodies(
+  composition: Composition,
+  rest: Composition,
+  bodies: Float32Array,
+  time: number,
+): number {
   const { form, seed } = composition;
+  if (form.kind === 'marble' || form.kind === 'horizon') return 0;
   const count = Math.min(MAX_BODIES, Math.max(1, Math.round(form.detail)));
   const random = createRandom(seed);
   const set = (i: number, x: number, y: number, z: number) => bodies.set([x, y, z], i * 3);
@@ -94,11 +126,12 @@ function placeBodies(composition: Composition, bodies: Float32Array, time: numbe
   if (form.kind === 'lens') {
     // Later spheres are smaller and never overlap earlier ones. Each has its own list of places to
     // try, so moving the first sphere only displaces the ones it runs into.
-    set(0, form.x, form.y, form.size);
+    const from = rest.form;
+    set(0, from.x, from.y, from.size);
     let placed = 1;
     for (let i = 1; i < count; i++) {
       const own = createRandom(seed * 16 + i);
-      let radius = form.size * (0.35 + own.next() * 0.45);
+      let radius = from.size * (0.35 + own.next() * 0.45);
       for (let attempt = 0; attempt < 60; attempt++) {
         const x = (own.next() - 0.5) * 1300;
         const y = (own.next() - 0.5) * 1000;
@@ -107,6 +140,15 @@ function placeBodies(composition: Composition, bodies: Float32Array, time: numbe
         set(placed++, x, y, radius);
         break;
       }
+    }
+    if (from === form) return placed;
+    // An animated sphere pushes the others smaller, because finding them a new place would show as a
+    // jump.
+    set(0, form.x, form.y, form.size);
+    for (let i = 1; i < placed; i++) {
+      const [x = 0, y = 0, radius = 0] = bodies.subarray(i * 3, i * 3 + 3);
+      const room = Math.hypot(x - form.x, y - form.y) - form.size - 12;
+      set(i, x, y, Math.max(0.01, Math.min(radius, room)));
     }
     return placed;
   }
@@ -134,6 +176,14 @@ function placeSines(seed: number, sines: Float32Array, time: number): void {
   }
 }
 
+/** Evenly spread waves, which move in opposite directions so that they never drift together. */
+function placeLattice(count: number, sines: Float32Array, time: number): void {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * i) / count;
+    sines.set([Math.cos(angle), Math.sin(angle), i % 2 ? -time : time, 1 / count], i * 4);
+  }
+}
+
 /** Heights run from -1 to 1, except where a form only rises from, or sinks into, flat ground. */
 const TONE: Record<FormKind, [base: number, scale: number]> = {
   flat: [0, 0],
@@ -144,58 +194,129 @@ const TONE: Record<FormKind, [base: number, scale: number]> = {
   twist: [0, 1],
   ripple: [0.5, 0.5],
   well: [0, 1],
+  marble: [0.5, 0.75],
+  lattice: [0.45, 0.9],
+  horizon: [0.5, 0.5],
 };
 
-/** Rays and spiral arms come in multiples of the inks, so colors meet where the circle closes. */
-function armsOf(plate: Plate, pitch: number): number {
-  const inks = plate.tone === 'turns' ? plate.inks.length : 1;
-  const wanted = plate.pattern === 'rays' ? Math.max(6, 2400 / pitch) : 3;
-  return Math.max(1, Math.round(wanted / inks)) * inks;
+const CLOSES: readonly Pattern[] = ['spiral', 'rays'];
+
+/** Waves of one length in random directions, or in evenly spread ones for a crystal. */
+function placeWaves({ pattern, count }: Plate, seed: number): [Float32Array, number] {
+  const waves = new Float32Array(WAVES * 3);
+  if (pattern !== 'labyrinth' && pattern !== 'crystal') return [waves, 0];
+  const random = createRandom(seed ^ 0x2c1b);
+  const total = pattern === 'crystal' ? count : WAVES;
+  for (let i = 0; i < total; i++) {
+    // Spread out first, so that no direction is missing from a labyrinth.
+    const angle = (Math.PI * (i + (pattern === 'crystal' ? 0 : random.next()))) / total;
+    const phase = pattern === 'crystal' ? 0 : random.next() * TURN;
+    waves.set([Math.cos(angle), Math.sin(angle), phase], i * 3);
+  }
+  return [waves, total];
 }
 
-function resolvePlate(id: PlateId, plate: Plate, a: Plate, slide: number): ScenePlate {
+/** Repeats after which a pattern looks the same, colors included. */
+function cycleOf(pattern: Pattern, inks: number): number {
+  if (pattern === 'checks' || pattern === 'tunnel') return 2 * inks;
+  return pattern === 'cubes' ? 1 : inks;
+}
+
+function resolvePlate(
+  id: PlateId,
+  plate: Plate,
+  a: Plate,
+  slide: number,
+  { seed, form }: Composition,
+): ScenePlate {
+  const { pattern } = plate;
   const pitch = id === 'a' ? plate.pitch : (a.pitch * plate.pitch) / 100;
   const degrees = id === 'a' ? plate.angle : a.angle + plate.angle;
   const angle = (degrees * Math.PI) / 180;
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
+  // A flat sheet has no height to follow, so there the inks take turns.
+  const byForm = plate.tone === 'form' && form.kind !== 'flat';
+  const turns = byForm ? 1 : plate.inks.length;
+  const closed = Math.round(plate.count / turns) * turns || turns;
+  const density = 4 ** (plate.grade / 100);
+  const growth = (Math.log(density) / GRADE_REACH) * pitch;
+  const [waves, waveCount] = placeWaves(plate, seed);
   return {
     id,
-    pattern: PATTERNS.indexOf(plate.pattern),
+    pattern: PATTERNS.indexOf(pattern),
     pitch,
     cos,
     sin,
     weight: plate.weight / 100,
     follow: plate.follow / 100,
-    swell: plate.swell / 100,
+    swell: form.kind === 'flat' ? 0 : plate.swell / 100,
     x: plate.x - sin * slide * pitch,
     y: plate.y + cos * slide * pitch,
-    inks: plate.tone === 'form' ? rampOf(plate.inks) : plate.inks,
-    byForm: plate.tone === 'form',
+    inks: byForm ? rampOf(plate.inks) : plate.inks,
+    byForm,
     blend: BLENDS.indexOf(plate.blend),
-    arms: armsOf(plate, pitch),
+    count: CLOSES.includes(pattern) ? closed : plate.count,
+    depth: plate.depth / (pattern === 'crystal' ? 1 : 100),
+    growth,
+    scale: density ** -0.5,
+    shift: (plate.phase / 100) * cycleOf(pattern, turns),
+    hub: 0,
+    waves,
+    waveCount,
   };
+}
+
+/**
+ * How much the form enlarges the plate where its center lands on the sheet. The open center of rays
+ * is measured with it, so that it keeps its size on the sheet.
+ */
+function stretchAtCenter(scene: Scene, plate: ScenePlate): number {
+  const bent = { x: 0, y: 0, height: 0 };
+  const read = (x: number, y: number): [number, number] => {
+    bend(scene, x, y, bent);
+    return [x + plate.follow * bent.x - plate.x, y + plate.follow * bent.y - plate.y];
+  };
+  let x = plate.x;
+  let y = plate.y;
+  for (let i = 0; i < 24; i++) {
+    const [u, v] = read(x, y);
+    const [ux, vx] = read(x + 0.5, y);
+    const [uy, vy] = read(x, y + 0.5);
+    const [a, b, c, d] = [(ux - u) * 2, (uy - u) * 2, (vx - v) * 2, (vy - v) * 2];
+    const det = a * d - b * c;
+    if (Math.hypot(u, v) < 0.5) return Math.min(4, Math.max(0.05, Math.sqrt(Math.abs(det))));
+    if (Math.abs(det) < 1e-3) break;
+    // Newton's method, in short steps because forms fold over.
+    const [dx, dy] = [(d * u - b * v) / det, (a * v - c * u) / det];
+    const step = Math.min(1, 60 / Math.hypot(dx, dy));
+    x -= dx * step;
+    y -= dy * step;
+  }
+  return 1;
 }
 
 const INDEX = Object.fromEntries(FORMS.map((kind, i) => [kind, i])) as Record<FormKind, number>;
 
-export function buildScene(composition: Composition): Scene {
-  const { form, a, b, moment } = composition;
+/**
+ * `rest` is the artwork before any animation. Bodies that find their own place find it there, so
+ * they stay where they are while other settings move.
+ */
+export function buildScene(composition: Composition, rest: Composition = composition): Scene {
+  const { form, a, finish, moment } = composition;
   const time = (moment % 1000) * TURN;
   const angle = (form.turn * Math.PI) / 180;
   const bodies = new Float32Array(MAX_BODIES * 3);
   const sines = new Float32Array(SINES * 4);
-  const bodyCount = placeBodies(composition, bodies, time);
-  if (form.kind === 'silk') placeSines(composition.seed, sines, time);
-  // Nothing bends without a form, so plate B sways across plate A instead. It has to swing back:
-  // rings and spirals do not repeat along the way, so starting over would show as a jump.
+  const bodyCount = placeBodies(composition, rest, bodies, time);
+  if (form.kind === 'silk' || form.kind === 'marble') placeSines(composition.seed, sines, time);
+  if (form.kind === 'lattice') placeLattice(Math.round(form.detail), sines, time);
+  // Nothing bends without a form, so the upper plates sway across plate A instead. They have to swing
+  // back: rings and spirals do not repeat along the way, so starting over would show as a jump.
   const slide = form.kind === 'flat' ? 0.5 * Math.sin(time) : 0;
 
-  const plates: ScenePlate[] = [];
-  if (a.on) plates.push(resolvePlate('a', a, a, 0));
-  if (b.on) plates.push(resolvePlate('b', b, a, slide));
   const [toneBase, toneScale] = TONE[form.kind];
-  return {
+  const scene: Scene = {
     ground: composition.ground,
     form: INDEX[form.kind],
     // Spheres breathe by swelling less and more. Their edges stay put, where the pattern is tightest.
@@ -208,10 +329,25 @@ export function buildScene(composition: Composition): Scene {
     y: form.y,
     time,
     bodies,
-    bodyCount,
+    bodyCount: form.kind === 'lattice' ? Math.round(form.detail) : bodyCount,
     sines,
     toneBase,
     toneScale,
-    plates,
+    mirror: finish.mirror,
+    split: finish.split / 100,
+    grain: finish.grain / 100,
+    plates: [],
   };
+  for (const id of PLATE_IDS) {
+    const plate = composition[id];
+    // Contours of a flat sheet would be one level everywhere.
+    if (!plate.on || (plate.pattern === 'contours' && form.kind === 'flat')) continue;
+    const moved = id === 'a' ? 0 : id === 'b' ? slide : -slide;
+    const made = resolvePlate(id, plate, a, moved, composition);
+    if (plate.pattern === 'rays' || plate.pattern === 'tunnel') {
+      made.hub = ((HUB_PITCH * made.count) / TURN) * stretchAtCenter(scene, made);
+    }
+    scene.plates.push(made);
+  }
+  return scene;
 }

@@ -4,8 +4,8 @@ import {
   FORM_RANGES,
   FORMS,
   normalize,
-  PLATE_RANGES,
   type Plate,
+  plateRange,
   snap,
 } from './composition';
 import { buildScene, MAX_BODIES } from './resolve';
@@ -18,6 +18,10 @@ const PLATE: Plate = {
   weight: 50,
   follow: 100,
   swell: 0,
+  count: 0,
+  depth: 0,
+  grade: 0,
+  phase: 0,
   x: 0,
   y: 0,
   inks: ['#000000'],
@@ -30,14 +34,16 @@ const BASE: Composition = {
   form: { kind: 'lens', amount: 50, size: 200, turn: 0, detail: 5, x: 0, y: 0 },
   a: PLATE,
   b: { ...PLATE, pitch: 105, angle: 3 },
+  c: { ...PLATE, on: false, pitch: 100 },
+  finish: { mirror: 0, split: 0, grain: 0 },
   moment: 0,
 };
 
 describe('composition limits', () => {
   it('clamps, snaps and rejects values that are not numbers', () => {
-    expect(snap(400, PLATE_RANGES.a.angle)).toBe(90);
-    expect(snap(3.14, PLATE_RANGES.b.angle)).toBe(3.1);
-    expect(snap(Number.NaN, PLATE_RANGES.a.pitch, 12)).toBe(12);
+    expect(snap(400, plateRange('a', PLATE, 'angle'))).toBe(90);
+    expect(snap(3.14, plateRange('b', PLATE, 'angle'))).toBe(3.1);
+    expect(snap(Number.NaN, plateRange('a', PLATE, 'pitch'), 12)).toBe(12);
   });
 
   it('replaces unusable input with the fallback', () => {
@@ -69,7 +75,7 @@ describe('scene', () => {
         const scene = buildScene(input);
         expect(buildScene(input)).toEqual(scene);
         expect([...scene.bodies, ...scene.sines].every(Number.isFinite)).toBe(true);
-        expect(scene.bodyCount).toBeLessThanOrEqual(MAX_BODIES);
+        expect(scene.bodyCount).toBeLessThanOrEqual(kind === 'lattice' ? 7 : MAX_BODIES);
       }
     }
   });

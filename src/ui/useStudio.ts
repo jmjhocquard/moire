@@ -2,7 +2,6 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import {
   type Composition,
   type Form,
-  type FormKind,
   normalize,
   type Plate,
   type PlateId,
@@ -220,8 +219,6 @@ export function useStudio(live: () => number | null) {
     editPlate,
     setSeed: (seed: number) =>
       edit('seed', (current) => ({ ...current, seed: toSeed(seed, current.seed) })),
-    setKind: (kind: FormKind, defaults: Partial<Form>) =>
-      edit('kind', (current) => ({ ...current, form: { ...current.form, ...defaults, kind } })),
     openStudy: (study: Study) => dispatch({ type: 'open', entry: fromStudy(study) }),
     shuffle: (seed: number) => {
       const made = compose(seed);

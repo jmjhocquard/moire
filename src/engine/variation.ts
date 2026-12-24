@@ -58,6 +58,9 @@ function makeForm(random: Random, kind: FormKind, strength: number): Form {
     twist: { amount: between(35, 85) * random.sign(), size: between(380, 600), detail: 1 },
     ripple: { amount: between(50, 85), size: between(200, 340), detail: between(1, 3) },
     well: { amount: between(60, 100), size: between(180, 340), detail: 1 },
+    marble: { amount: between(30, 60), size: between(900, 1500), detail: between(40, 80) },
+    lattice: { amount: between(30, 60), size: between(300, 520), detail: between(2, 6) },
+    horizon: { amount: 100, size: between(100, 240) },
   };
   const form = { ...FORM, kind, x: between(-160, 160), y: between(-120, 120), ...settings[kind] };
   return { ...form, amount: form.amount * strength };
@@ -248,7 +251,7 @@ export function vary(source: Composition, seed: number): Composition {
 
 /** Recolor an artwork. Each plate keeps its number of inks as far as the palette allows. */
 export function applyPalette(source: Composition, { ground, inks }: Palette): Composition {
-  const { a, b } = source;
+  const { a, b, c } = source;
   const spread = (count: number) => {
     const wanted = Math.min(count, inks.length);
     const last = inks.length - 1;
@@ -263,5 +266,12 @@ export function applyPalette(source: Composition, { ground, inks }: Palette): Co
     return { ...plate, inks: spread(plate.inks.length) };
   };
   const same = a.inks.join() === b.inks.join();
-  return { ...source, ground, a: recolor(a, 0), b: recolor(b, same ? 0 : -1) };
+  const middle = inks.length >> 1;
+  return {
+    ...source,
+    ground,
+    a: recolor(a, 0),
+    b: recolor(b, same ? 0 : -1),
+    c: recolor(c, middle),
+  };
 }

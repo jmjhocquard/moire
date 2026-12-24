@@ -29,7 +29,12 @@ export default defineConfig({
     {
       name: 'firefox',
       testIgnore: /mobile\.spec\.ts/,
-      use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } },
+      use: {
+        ...devices['Desktop Firefox'],
+        viewport: { width: 1440, height: 900 },
+        // Without a graphics card, Firefox turns WebGL 2 off unless it is told not to.
+        launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true } },
+      },
     },
     {
       name: 'webkit',

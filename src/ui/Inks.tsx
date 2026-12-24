@@ -90,8 +90,8 @@ export function Ink({ subject, value, used, onChange, onRemove }: InkProps) {
   );
 }
 
-export const usedColors = ({ ground, a, b }: Composition) => [
-  ...new Set([ground, ...a.inks, ...b.inks]),
+export const usedColors = ({ ground, a, b, c }: Composition) => [
+  ...new Set([ground, ...a.inks, ...b.inks, ...(c.on ? c.inks : [])]),
 ];
 
 interface InksProps {

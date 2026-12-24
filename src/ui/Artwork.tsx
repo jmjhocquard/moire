@@ -33,7 +33,12 @@ function gauge(points: Hold['points']) {
   };
 }
 
-const TARGET_NAMES: Record<Target, string> = { form: 'Form', a: 'Plate A', b: 'Plate B' };
+const TARGET_NAMES: Record<Target, string> = {
+  form: 'Form',
+  a: 'Plate A',
+  b: 'Plate B',
+  c: 'Plate C',
+};
 
 export function Artwork({ studio, playing, calm, target, stage, onFrame, onFail }: ArtworkProps) {
   const { composition, jumps, edit } = studio;
