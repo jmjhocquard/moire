@@ -23,12 +23,16 @@ export function centered(width: number, height: number, samples: number): View {
 export interface Renderer {
   /**
    * Draw into the canvas, starting from its lower left. `tileX`, `tileY` and `tile` select one
-   * square of a larger view, in pixels.
+   * square of a larger view, in pixels. Returns whether the best shader was ready; if not, the
+   * general one stood in for it, in lower quality.
    */
-  draw(scene: Scene, view: View, tileX?: number, tileY?: number, tile?: number): void;
+  draw(scene: Scene, view: View, tileX?: number, tileY?: number, tile?: number): boolean;
   /** Resolves once the fastest shader for this scene is ready. `draw` works without it. */
   prepare(scene: Scene, samples: number): Promise<void>;
-  dispose(): void;
+  /** Resolves when everything drawn so far has reached the canvas. */
+  finished(): Promise<void>;
+  /** `release` also gives the canvas's WebGL context back, for canvases that are thrown away. */
+  dispose(release?: boolean): void;
 }
 
 interface Program {
@@ -38,13 +42,21 @@ interface Program {
 }
 
 const MAX_PROGRAMS = 24;
+/** The general shader draws any scene, more slowly. These are its samples per side. */
+const STAND_IN_SAMPLES = 2;
+const PICTURE_SAMPLES = 4;
 
-/** Returns null when the browser has no WebGL 2. */
-export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Renderer | null {
+/**
+ * Returns null when the browser has no WebGL 2. With `specialize`, each kind of scene gets its own
+ * faster shader. Without it, one shader draws everything, which suits many small pictures.
+ */
+export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Renderer | null {
   const context = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
     depth: false,
+    // Keeps the picture readable after it is shown, for cross-fades and tests.
+    preserveDrawingBuffer: true,
     powerPreference: 'high-performance',
   }) as WebGL2RenderingContext | null;
   if (!context) return null;
@@ -70,7 +82,7 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
     gl.linkProgram(handle);
     const program = { handle, ready: false, places: new Map() };
     programs.set(key, program);
-    const [oldest] = programs;
+    const oldest = [...programs].find(([name]) => name !== 'general');
     if (programs.size > MAX_PROGRAMS && oldest) {
       gl.deleteProgram(oldest[1].handle);
       programs.delete(oldest[0]);
@@ -91,10 +103,11 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
     return true;
   }
 
-  const general = (samples: number) => compile(`${samples}`, fragment(samples));
+  const general = () =>
+    compile('general', fragment(specialize ? STAND_IN_SAMPLES : PICTURE_SAMPLES));
 
   function fixed({ form, plates }: Scene, samples: number): Program {
-    if (plates.length === 0) return general(samples);
+    if (!specialize || plates.length === 0) return general();
     // Two entries always, so the arrays keep their declared length.
     const pair = (type: string, read: (plate: ScenePlate) => unknown) => {
       const [a, b = a] = plates as [ScenePlate, ScenePlate?];
@@ -116,7 +129,8 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
     draw(scene, view, tileX = 0, tileY = 0, tile = 0) {
       const { plates } = scene;
       const best = fixed(scene, view.samples);
-      const program = isReady(best, false) ? best : general(view.samples);
+      const known = best.ready;
+      const program = isReady(best, false) ? best : general();
       isReady(program, true);
       const at = (name: string) => {
         const { places, handle } = program;
@@ -180,15 +194,30 @@ export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): Ren
         gl.uniform3fv(at('uInks'), inks);
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return known;
     },
     async prepare(scene, samples) {
       while (!isReady(fixed(scene, samples), false)) {
         await new Promise((resolve) => setTimeout(resolve, 8));
       }
     },
-    dispose() {
+    async finished() {
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!fence) return;
+      gl.flush();
+      while (!gl.isContextLost()) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        const state = gl.clientWaitSync(fence, 0, 0);
+        if (state === gl.ALREADY_SIGNALED || state === gl.CONDITION_SATISFIED) break;
+        if (state === gl.WAIT_FAILED) break;
+      }
+      gl.deleteSync(fence);
+    },
+    dispose(release = false) {
       for (const { handle } of programs.values()) gl.deleteProgram(handle);
       programs.clear();
+      // Browsers allow only a few contexts at a time, so give this one back at once.
+      if (release) gl.getExtension('WEBGL_lose_context')?.loseContext();
     },
   };
 }

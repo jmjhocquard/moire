@@ -7,7 +7,7 @@ const MAX_REPEATS_PER_SECOND = 1;
 const MAX_TURNS_PER_SECOND = 1 / 12;
 /** A sudden change may sweep at most this many repeats past any spot. */
 const MAX_SWEEP = 2;
-const PROBES = 8;
+const PROBES = 24;
 
 /** How fast the form may move, in turns per second, so that light and dark never alternate quickly. */
 export function paceOf(composition: Composition): number {
@@ -26,7 +26,13 @@ export function paceOf(composition: Composition): number {
 export function unfoldFrom(composition: Composition): number {
   const { form } = composition;
   if (form.kind === 'flat' || form.amount === 0) return form.amount;
-  const flat = buildScene({ ...composition, form: { ...form, amount: 0 } });
-  const swept = sweep(flat, buildScene(composition));
-  return form.amount * Math.max(0, 1 - MAX_SWEEP / Math.max(swept, 1e-6));
+  const target = buildScene(composition);
+  // Start closer until the way to go is short enough.
+  for (let missing = 1; missing > 0.01; missing *= 0.8) {
+    const amount = form.amount * (1 - missing);
+    if (sweep(buildScene({ ...composition, form: { ...form, amount } }), target) <= MAX_SWEEP) {
+      return amount;
+    }
+  }
+  return form.amount;
 }

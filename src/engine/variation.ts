@@ -9,27 +9,32 @@ import {
 import { createRandom, type Random } from './random';
 import { FIRST } from './studies';
 
-interface Palette {
+export interface Palette {
+  name: string;
   ground: string;
   /** From the low places of a form to the high ones. */
   inks: string[];
 }
 
 export const PALETTES: Palette[] = [
-  { ground: '#ffffff', inks: ['#23246b', '#0f8f86', '#8fd6cf', '#ffb199', '#ff5a3c'] },
-  { ground: '#fbf9f2', inks: ['#0a0a0c'] },
-  { ground: '#0c0d10', inks: ['#ffffff'] },
-  { ground: '#140a3c', inks: ['#ff3d7f', '#6a2be0', '#1fb6ff', '#fff25a'] },
-  { ground: '#ffb3c7', inks: ['#2a0a2e', '#a90f32', '#ff5a36', '#1f49e0'] },
-  { ground: '#04123d', inks: ['#0a3cff', '#00c2ff', '#f2fff6'] },
-  { ground: '#0f5c4a', inks: ['#ff4d8d', '#ffb3d1', '#fff7e0'] },
-  { ground: '#f6efe0', inks: ['#152a4e', '#0a7e8c', '#f7b32b', '#f04a23'] },
-  { ground: '#ffd21f', inks: ['#1a1a5e', '#d7263d', '#ff7a1a'] },
-  { ground: '#ff5b3a', inks: ['#12204d', '#1e5bd9', '#7fd0ff', '#ffffff'] },
-  { ground: '#dfe8e1', inks: ['#12372a', '#c1440e', '#f2a541'] },
-  { ground: '#2b0f1f', inks: ['#8f1d4f', '#f0503c', '#ffc48c', '#fff4de'] },
-  { ground: '#cfe3f7', inks: ['#0b2a6f', '#2f6fed', '#e8433f'] },
-  { ground: '#10231c', inks: ['#1f7a4d', '#b6d94c', '#f8f4d8'] },
+  {
+    name: 'tidewater',
+    ground: '#ffffff',
+    inks: ['#23246b', '#0f8f86', '#8fd6cf', '#ffb199', '#ff5a3c'],
+  },
+  { name: 'black on paper', ground: '#fbf9f2', inks: ['#0a0a0c'] },
+  { name: 'white on black', ground: '#0c0d10', inks: ['#ffffff'] },
+  { name: 'bathysphere', ground: '#140a3c', inks: ['#ff3d7f', '#6a2be0', '#1fb6ff', '#fff25a'] },
+  { name: 'pink square', ground: '#ffb3c7', inks: ['#2a0a2e', '#a90f32', '#ff5a36', '#1f49e0'] },
+  { name: 'sonar', ground: '#04123d', inks: ['#0a3cff', '#00c2ff', '#f2fff6'] },
+  { name: 'shoal', ground: '#0f5c4a', inks: ['#ff4d8d', '#ffb3d1', '#fff7e0'] },
+  { name: 'turnstile', ground: '#f6efe0', inks: ['#152a4e', '#0a7e8c', '#f7b32b', '#f04a23'] },
+  { name: 'taxi', ground: '#ffd21f', inks: ['#1a1a5e', '#d7263d', '#ff7a1a'] },
+  { name: 'coral reef', ground: '#ff5b3a', inks: ['#12204d', '#1e5bd9', '#7fd0ff', '#ffffff'] },
+  { name: 'allotment', ground: '#dfe8e1', inks: ['#12372a', '#c1440e', '#f2a541'] },
+  { name: 'ember', ground: '#2b0f1f', inks: ['#8f1d4f', '#f0503c', '#ffc48c', '#fff4de'] },
+  { name: 'postcard', ground: '#cfe3f7', inks: ['#0b2a6f', '#2f6fed', '#e8433f'] },
+  { name: 'pond', ground: '#10231c', inks: ['#1f7a4d', '#b6d94c', '#f8f4d8'] },
 ];
 
 const FORM: Form = { ...FIRST.composition.form, x: 0, y: 0 };
@@ -209,4 +214,24 @@ export function vary(source: Composition, seed: number): Composition {
     },
     source,
   );
+}
+
+/** Recolor an artwork. Each plate keeps its number of inks as far as the palette allows. */
+export function applyPalette(source: Composition, { ground, inks }: Palette): Composition {
+  const { a, b } = source;
+  const spread = (count: number) => {
+    const wanted = Math.min(count, inks.length);
+    const last = inks.length - 1;
+    return Array.from({ length: wanted }, (_, i) =>
+      wanted === 1 ? (inks[0] as string) : (inks[Math.round((i * last) / (wanted - 1))] as string),
+    );
+  };
+  // A plate in the background color cuts through the other one, and should keep doing so.
+  const recolor = (plate: Plate, fallback: number): Plate => {
+    if (plate.inks.every((ink) => ink === source.ground)) return { ...plate, inks: [ground] };
+    if (plate.inks.length === 1) return { ...plate, inks: [inks.at(fallback) as string] };
+    return { ...plate, inks: spread(plate.inks.length) };
+  };
+  const same = a.inks.join() === b.inks.join();
+  return { ...source, ground, a: recolor(a, 0), b: recolor(b, same ? 0 : -1) };
 }

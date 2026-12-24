@@ -1,112 +1,157 @@
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
-import { drift, type Heading } from '../engine/drift';
-import { buildScene } from '../engine/scene';
-import { type Settings, SHEET } from '../engine/settings';
-import { artworkDescription } from './copy';
+import type { Composition, PlateId } from '../engine/composition';
+import { describeArtwork } from './copy';
+import { createStage, type Stage } from './stage';
+import type { Studio } from './useStudio';
 
-export interface Motion {
-  seconds: number;
-  heading: Heading;
-}
+/** What a drag on the artwork moves. */
+export type Target = 'form' | PlateId;
 
 interface ArtworkProps {
-  settings: Settings;
-  drifting: boolean;
-  /** Drift so far. Shared with the app so that pausing and saving use this exact frame. */
-  motion: RefObject<Motion>;
-  speed: number;
-  onSlide(shiftX: number, shiftY: number): void;
-  onSlidingChange(sliding: boolean): void;
+  studio: Studio;
+  playing: boolean;
+  calm: boolean;
+  target: Target;
+  stage: RefObject<Stage | null>;
+  onFrame(shown: Composition): void;
 }
 
-/** Where a drag began. */
-interface Grip {
-  pointerId: number;
-  x: number;
-  y: number;
-  shiftX: number;
-  shiftY: number;
+/** Fingers on the artwork, and the values they started from. */
+interface Hold {
+  points: Map<number, { x: number; y: number }>;
+  start: { x: number; y: number; spread: number; angle: number };
+  from: { x: number; y: number; size: number; turn: number };
 }
 
-/** The sheet. Dragging it slides layer B, the loose one, over layer A. */
-export function Artwork(props: ArtworkProps) {
-  const { settings, drifting, motion, speed, onSlide, onSlidingChange } = props;
-  const [, setFrame] = useState(0);
-  const grip = useRef<Grip | null>(null);
+function read(composition: Composition, target: Target) {
+  if (target === 'form') {
+    const { x, y, size, turn } = composition.form;
+    return { x, y, size, turn };
+  }
+  const { x, y, pitch, angle } = composition[target];
+  return { x, y, size: pitch, turn: angle };
+}
+
+function gauge(points: Hold['points']) {
+  const [a, b = a] = [...points.values()];
+  if (!a || !b) return { x: 0, y: 0, spread: 1, angle: 0 };
+  return {
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+    spread: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+    angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
+  };
+}
+
+const TARGET_NAMES: Record<Target, string> = { form: 'Form', a: 'Plate A', b: 'Plate B' };
+
+export function Artwork({ studio, playing, calm, target, stage, onFrame }: ArtworkProps) {
+  const { composition, jumps, editForm, editPlate } = studio;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const shade = useRef<HTMLCanvasElement>(null);
+  const hold = useRef<Hold | null>(null);
+  const lastJump = useRef(jumps);
+  const isCalm = useRef(calm);
+  const report = useRef(onFrame);
+  const [held, setHeld] = useState(false);
+  isCalm.current = calm;
+  report.current = onFrame;
 
   useEffect(() => {
-    if (!drifting) return;
-    let previous = performance.now();
-    let request = requestAnimationFrame(function tick(now) {
-      // A hidden tab stops the frames. Cap the gap so the picture resumes where it was.
-      motion.current.seconds += (Math.min(100, Math.max(0, now - previous)) / 1000) * speed;
-      previous = now;
-      setFrame(now);
-      request = requestAnimationFrame(tick);
+    if (!canvas.current || !shade.current) return;
+    const created = createStage(canvas.current, shade.current, {
+      isCalm: () => isCalm.current,
+      onFrame: (shown) => report.current(shown),
     });
-    return () => cancelAnimationFrame(request);
-  }, [drifting, motion, speed]);
-
-  const shown = drifting
-    ? { ...settings, b: drift(settings.b, motion.current.seconds, motion.current.heading) }
-    : settings;
-  const scene = buildScene(shown);
-
-  function grab(event: PointerEvent<SVGSVGElement>) {
-    if (event.button !== 0 || !event.isPrimary || !settings.b.visible) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    grip.current = {
-      pointerId: event.pointerId,
-      x: event.clientX,
-      y: event.clientY,
-      shiftX: settings.b.shiftX,
-      shiftY: settings.b.shiftY,
+    stage.current = created;
+    const observer = new ResizeObserver(created.resize);
+    observer.observe(canvas.current);
+    return () => {
+      observer.disconnect();
+      created.dispose();
+      stage.current = null;
     };
-    onSlidingChange(true);
+  }, [stage]);
+
+  useEffect(() => {
+    stage.current?.show(composition, jumps !== lastJump.current);
+    lastJump.current = jumps;
+  }, [composition, jumps, stage]);
+
+  useEffect(() => stage.current?.play(playing), [playing, stage]);
+
+  function begin() {
+    if (!hold.current) return;
+    hold.current.start = gauge(hold.current.points);
+    hold.current.from = read(composition, target);
   }
 
-  function slide(event: PointerEvent<SVGSVGElement>) {
-    if (grip.current?.pointerId !== event.pointerId) return;
-    const scale = SHEET / event.currentTarget.getBoundingClientRect().width;
-    onSlide(
-      grip.current.shiftX + (event.clientX - grip.current.x) * scale,
-      grip.current.shiftY + (event.clientY - grip.current.y) * scale,
-    );
+  function grab(event: PointerEvent<HTMLCanvasElement>) {
+    if (event.button !== 0 || (hold.current?.points.size ?? 0) >= 2) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    hold.current ??= {
+      points: new Map(),
+      start: gauge(new Map()),
+      from: read(composition, target),
+    };
+    hold.current.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    begin();
+    setHeld(true);
   }
 
-  function release(event: PointerEvent<SVGSVGElement>) {
-    if (grip.current?.pointerId !== event.pointerId) return;
-    grip.current = null;
-    onSlidingChange(false);
+  function drag(event: PointerEvent<HTMLCanvasElement>) {
+    const current = hold.current;
+    if (!current?.points.has(event.pointerId)) return;
+    current.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const { width, height } = event.currentTarget.getBoundingClientRect();
+    const scale = 1000 / Math.min(width, height);
+    const now = gauge(current.points);
+    const { start, from } = current;
+    const x = Math.round(from.x + (now.x - start.x) * scale);
+    const y = Math.round(from.y + (now.y - start.y) * scale);
+    if (current.points.size === 1) {
+      if (target === 'form') editForm({ x, y });
+      else editPlate(target, { x, y });
+      return;
+    }
+    const size = from.size * (now.spread / start.spread);
+    const turned = from.turn + ((now.angle - start.angle + 540) % 360) - 180;
+    if (target === 'form') editForm({ x, y, size, turn: ((turned + 540) % 360) - 180 });
+    else editPlate(target, { x, y, pitch: size, angle: turned });
   }
 
+  function release(event: PointerEvent<HTMLCanvasElement>) {
+    if (!hold.current?.points.delete(event.pointerId)) return;
+    if (hold.current.points.size === 0) {
+      hold.current = null;
+      setHeld(false);
+    } else begin();
+  }
+
+  const spot = read(composition, target);
   return (
-    <svg
-      className="artwork"
-      viewBox={`0 0 ${scene.size} ${scene.size}`}
-      role="img"
-      aria-label={artworkDescription(settings)}
-      data-loose={settings.b.visible || undefined}
-      onPointerDown={grab}
-      onPointerMove={slide}
-      onPointerUp={release}
-      onPointerCancel={release}
-      onLostPointerCapture={release}
-    >
-      <rect width={scene.size} height={scene.size} fill={scene.background} />
-      {scene.layers.map((layer) => (
-        <path
-          key={layer.id}
-          data-layer={layer.id}
-          transform={layer.transform}
-          d={layer.d}
-          fill="none"
-          stroke={layer.stroke}
-          strokeWidth={layer.strokeWidth}
-          strokeDasharray={layer.dash}
-          strokeLinecap={layer.dash ? 'round' : undefined}
-        />
-      ))}
-    </svg>
+    <div className="artwork" data-held={held || undefined}>
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={`Artwork: ${describeArtwork(composition)}`}
+        onPointerDown={grab}
+        onPointerMove={drag}
+        onPointerUp={release}
+        onPointerCancel={release}
+        onLostPointerCapture={release}
+      />
+      <canvas ref={shade} className="shade" />
+      <div
+        className="spot"
+        aria-hidden="true"
+        style={{
+          left: `calc(50% + ${spot.x / 1000} * min(100cqw, 100cqh))`,
+          top: `calc(50% + ${spot.y / 1000} * min(100cqw, 100cqh))`,
+        }}
+      >
+        <span>{TARGET_NAMES[target]}</span>
+      </div>
+    </div>
   );
 }

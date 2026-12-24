@@ -1,0 +1,45 @@
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import type { Composition, FormKind, Pattern } from '../engine/composition';
+import { drawPicture, glyph } from './pictures';
+
+interface PictureProps {
+  composition: Composition;
+  width: number;
+  height: number;
+  zoom?: number;
+}
+
+/** A small, still rendering of a composition. */
+export function Picture({ composition, width, height, zoom = 1 }: PictureProps) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  useEffect(() => {
+    if (canvas.current) drawPicture(canvas.current, composition, zoom).catch(console.error);
+  }, [composition, zoom]);
+  return (
+    <canvas
+      ref={canvas}
+      className="picture"
+      width={Math.round(width * ratio)}
+      height={Math.round(height * ratio)}
+      style={{ '--width': `${width}px`, backgroundColor: composition.ground } as CSSProperties}
+    />
+  );
+}
+
+export function Glyph({ name }: { name: FormKind | Pattern }) {
+  const [mask, setMask] = useState('');
+  useEffect(() => {
+    let current = true;
+    glyph(name).then((image) => current && setMask(image), console.error);
+    return () => {
+      current = false;
+    };
+  }, [name]);
+  return (
+    <span
+      className="glyph"
+      style={{ '--mask': mask || 'linear-gradient(transparent)' } as CSSProperties}
+    />
+  );
+}

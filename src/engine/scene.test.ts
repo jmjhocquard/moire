@@ -74,7 +74,7 @@ describe('scene', () => {
     }
   });
 
-  it('never lets spheres overlap, at any moment', () => {
+  it('never lets spheres overlap', () => {
     for (let seed = 0; seed < 100; seed++) {
       const { bodies, bodyCount } = buildScene({ ...BASE, seed, moment: seed / 7 });
       for (let i = 0; i < bodyCount; i++) {

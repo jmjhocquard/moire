@@ -92,23 +92,21 @@ function placeBodies(composition: Composition, bodies: Float32Array, time: numbe
   }
 
   if (form.kind === 'lens') {
-    // Later spheres are smaller and never overlap earlier ones.
+    // Later spheres are smaller and never overlap earlier ones. Each has its own list of places to
+    // try, so moving the first sphere only displaces the ones it runs into.
     set(0, form.x, form.y, form.size);
     let placed = 1;
     for (let i = 1; i < count; i++) {
-      let radius = form.size * (0.35 + random.next() * 0.45);
+      const own = createRandom(seed * 16 + i);
+      let radius = form.size * (0.35 + own.next() * 0.45);
       for (let attempt = 0; attempt < 60; attempt++) {
-        const x = (random.next() - 0.5) * 1300;
-        const y = (random.next() - 0.5) * 1300;
+        const x = (own.next() - 0.5) * 1300;
+        const y = (own.next() - 0.5) * 1000;
         if (attempt % 12 === 11) radius *= 0.75;
         if (!isClear(bodies, placed, x, y, radius)) continue;
         set(placed++, x, y, radius);
         break;
       }
-    }
-    for (let i = 0; i < placed; i++) {
-      // Breathe rather than travel, and only inwards, so spheres never collide.
-      bodies[i * 3 + 2] = (bodies[i * 3 + 2] ?? 0) * (1 - 0.09 * (1 - Math.cos(time)));
     }
     return placed;
   }
@@ -199,7 +197,8 @@ export function buildScene(composition: Composition): Scene {
   return {
     ground: composition.ground,
     form: INDEX[form.kind],
-    amount: form.amount / 100,
+    // Spheres breathe by swelling less and more. Their edges stay put, where the pattern is tightest.
+    amount: (form.amount / 100) * (form.kind === 'lens' ? 1 - 0.2 * (1 - Math.cos(time)) : 1),
     size: form.size,
     detail: form.detail / 100,
     cos: Math.cos(angle),

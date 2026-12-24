@@ -1,248 +1,432 @@
-import { Button } from '@base-ui/react/button';
-import { Toggle } from '@base-ui/react/toggle';
-import { ToggleGroup } from '@base-ui/react/toggle-group';
-import { useRef, useState } from 'react';
-import { drift, headingFor } from '../engine/drift';
-import { download, type PngSize, pngBlob, svgBlob } from '../engine/export';
-import { DEFAULT_SEED, fileStem, PRESETS } from '../engine/presets';
-import { fromSeed, MAX_SEED, nextSeed, toSeed } from '../engine/seeds';
+import { Popover } from '@base-ui/react/popover';
+import { Tabs } from '@base-ui/react/tabs';
+import { Tooltip } from '@base-ui/react/tooltip';
 import {
-  editLayer,
-  type Layer,
-  type LayerId,
-  type NumericKey,
-  normalizeColor,
-  normalizeLayer,
-  type Settings,
-  SHEET,
-} from '../engine/settings';
-import { Artwork, type Motion } from './Artwork';
-import { ColorPicker } from './ColorPicker';
-import { fringeReading, PARAMETERS } from './copy';
-import { LayerRow } from './LayerRow';
-import { NumberInput } from './NumberInput';
-import { SavePopover } from './SavePopover';
-import { usePrefersReducedMotion } from './usePrefersReducedMotion';
-import { Vernier } from './Vernier';
+  Blend,
+  Dices,
+  Download,
+  Eye,
+  Images,
+  Layers2,
+  Maximize,
+  Pause,
+  Play,
+  Redo2,
+  RotateCcw,
+  Shapes,
+  Undo2,
+  WandSparkles,
+} from 'lucide-react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { type Composition, MAX_SEED, type PlateId } from '../engine/composition';
+import { download, type PngSize, pngBlob, svgBlob, traceSvg } from '../engine/export';
+import { encode } from '../engine/share';
+import { STUDIES } from '../engine/studies';
+import { Artwork, type Target } from './Artwork';
+import { fileStem, noteOf, titleOf } from './copy';
+import { Picture } from './Picture';
+import { type SaveActions, SavePanel } from './SavePanel';
+import { ColorSection, FormSection, PlateColor, PlateSection } from './sections';
+import type { Stage } from './stage';
+import { Title, type TitleHandle } from './Title';
+import { themeOf } from './theme';
+import { useLayout, useReducedMotion } from './useMedia';
+import { addressOf, useStudio } from './useStudio';
 
-interface Composition {
-  seed: number;
-  settings: Settings;
+const SOURCE = 'https://github.com/jmjhocquard/moire';
+const newSeed = () => Math.floor(Math.random() * (MAX_SEED + 1));
+
+interface IconButtonProps {
+  label: string;
+  disabled?: boolean;
+  onClick(): void;
+  children: ReactNode;
 }
 
-function open(seed: number): Composition {
-  return { seed, settings: fromSeed(seed) };
-}
-
-function isEdited({ seed, settings }: Composition): boolean {
-  return JSON.stringify(settings) !== JSON.stringify(fromSeed(seed));
+function IconButton({ label, disabled = false, onClick, children }: IconButtonProps) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        className="icon-button"
+        aria-label={label}
+        aria-disabled={disabled || undefined}
+        onClick={() => !disabled && onClick()}
+      >
+        {children}
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner className="positioner" sideOffset={6} collisionPadding={8}>
+          <Tooltip.Popup className="tooltip">{label}</Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
 }
 
 export function App() {
-  const [composition, setComposition] = useState(() => open(DEFAULT_SEED));
-  const [drifting, setDrifting] = useState(false);
-  const [sliding, setSliding] = useState(false);
-  const [parameter, setParameter] = useState<NumericKey>('rotation');
-  const [status, setStatus] = useState('');
-  const [saving, setSaving] = useState(false);
-  const motion = useRef<Motion>({ seconds: 0, heading: [1, 0] });
-  const reducedMotion = usePrefersReducedMotion();
+  const studio = useStudio();
+  const { composition, study, isEdited, jumps, undo, redo } = studio;
+  const calm = useReducedMotion();
+  const layout = useLayout();
+  const [playing, setPlaying] = useState(false);
+  const [plate, setPlate] = useState<PlateId>('a');
+  const [target, setTarget] = useState<Target>(composition.form.kind === 'flat' ? 'b' : 'form');
+  const [bare, setBare] = useState(false);
+  const [message, setMessage] = useState('');
+  const [progress, setProgress] = useState<number | null>(null);
+  const stage = useRef<Stage | null>(null);
+  const title = useRef<TitleHandle>(null);
+  const job = useRef<AbortController | null>(null);
+  const strip = useRef<HTMLElement>(null);
 
-  const { seed, settings } = composition;
-  const edited = isEdited(composition);
+  const name = titleOf(study, composition);
+  const theme = useMemo(() => themeOf(composition), [composition]);
+  const { a, b, form } = composition;
+  const canMove = (a.on || b.on) && (form.kind !== 'flat' || (a.on && b.on));
+  const moving = playing && canMove;
 
-  function show(value: number) {
-    const next = open(toSeed(value));
-    motion.current = { seconds: 0, heading: headingFor(next.settings.b) };
-    setComposition(next);
-    setStatus('');
-  }
+  // On the root element, because popups are drawn outside the app.
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    const { dark, ...colors } = theme;
+    for (const [key, color] of Object.entries(colors)) style.setProperty(`--${key}`, color);
+    style.colorScheme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme.ground);
+  }, [theme]);
 
-  function randomize() {
-    const next = nextSeed(seed);
-    show(next);
-    setStatus(`Seed ${next}`);
-  }
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(''), 6000);
+    return () => clearTimeout(timer);
+  }, [message]);
 
-  function edit(update: (settings: Settings) => Settings) {
-    setComposition((current) => ({ ...current, settings: update(current.settings) }));
-    setStatus('');
-  }
+  // A new picture starts still, with its own form ready to be dragged.
+  const seen = useRef(jumps);
+  useEffect(() => {
+    if (seen.current === jumps) return;
+    seen.current = jumps;
+    setPlaying(false);
+    setTarget((current) => {
+      if (form.kind === 'flat') return current === 'form' ? 'b' : current;
+      return current;
+    });
+  }, [jumps, form.kind]);
 
-  function change(id: LayerId, update: Partial<Layer>) {
-    edit((current) => ({ ...current, [id]: editLayer(current[id], update) }));
-  }
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setBare(false);
+      const typing = event.target instanceof HTMLInputElement && event.target.type !== 'range';
+      if (typing || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z') event.shiftKey ? redo() : undo();
+      else if (key === 'y') redo();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', press);
+    return () => window.removeEventListener('keydown', press);
+  }, [undo, redo]);
 
-  /** The settings as currently drawn, including any drift. */
-  function onScreen(): Settings {
-    if (!drifting) return settings;
-    const { seconds, heading } = motion.current;
-    return { ...settings, b: normalizeLayer(drift(settings.b, seconds, heading), settings.b) };
-  }
+  // Bring the open study into view in the strip.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the study changes.
+  useEffect(() => {
+    if (layout !== 'stack') return;
+    const chosen = strip.current?.querySelector('[aria-pressed=true]');
+    chosen?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [study, layout]);
 
-  function toggleDrift() {
-    if (drifting) {
-      // Keep the frame on screen by writing its position into the sliders.
-      setComposition({ seed, settings: onScreen() });
-      setStatus('');
-    } else if (reducedMotion) {
-      setStatus('Your system prefers less motion, so drift runs at half speed.');
+  const drawnTitle = useRef(0);
+  const onFrame = useCallback((shown: Composition) => {
+    const now = performance.now();
+    if (now - drawnTitle.current < 60) return;
+    drawnTitle.current = now;
+    title.current?.show(shown);
+  }, []);
+
+  /** The composition at the moment on screen, which runs ahead of the settings while it moves. */
+  const current = useCallback(
+    (): Composition => ({
+      ...composition,
+      moment: Number((stage.current?.moment() ?? composition.moment).toFixed(4)),
+    }),
+    [composition],
+  );
+
+  function toggleMotion() {
+    if (moving) {
+      studio.settle(stage.current?.moment() ?? 0);
+      setPlaying(false);
+      return;
     }
-    motion.current = { seconds: 0, heading: headingFor(settings.b) };
-    setDrifting(!drifting);
+    setPlaying(true);
+    if (calm) setMessage('Moving at half speed, because your system asks for less motion.');
   }
 
-  function reset() {
-    setDrifting(false);
-    show(seed);
-  }
+  const stem = () => fileStem(study, composition.seed, encode(current()) !== encode(studio.base));
 
-  async function savePng(size: PngSize) {
-    const name = `${fileStem(seed, edited || drifting)}.png`;
-    setSaving(true);
-    setStatus('Saving PNG');
-    try {
-      download(await pngBlob(onScreen(), size), name);
-      setStatus(`Saved ${name}, ${size} by ${size} pixels.`);
-    } catch {
-      setStatus('This browser could not create the PNG. Try a smaller size, or save as SVG.');
-    } finally {
-      setSaving(false);
-    }
-  }
+  const save: SaveActions = {
+    progress,
+    screenRatio: () => {
+      const canvas = document.querySelector('.artwork canvas');
+      return canvas ? canvas.clientWidth / canvas.clientHeight : 1;
+    },
+    async savePng(size: PngSize, ratio: number) {
+      const controller = new AbortController();
+      job.current = controller;
+      setProgress(0);
+      setMessage('');
+      const file = `${stem()}.png`;
+      try {
+        const blob = await pngBlob(current(), size, ratio, setProgress, controller.signal);
+        download(blob, file);
+        setMessage(`Saved ${file}.`);
+      } catch {
+        setMessage(
+          controller.signal.aborted
+            ? 'Canceled. Nothing was saved.'
+            : 'Your browser could not create the PNG. Try a smaller size, or save the SVG.',
+        );
+      } finally {
+        setProgress(null);
+      }
+    },
+    async saveSvg(ratio: number) {
+      const file = `${stem()}.svg`;
+      try {
+        download(svgBlob(await traceSvg(current(), ratio, `${name}, made with Moiré`)), file);
+        setMessage(`Saved ${file}.`);
+      } catch {
+        setMessage('Your browser could not create the SVG. Try the PNG instead.');
+      }
+    },
+    async copyLink() {
+      const { origin, pathname } = window.location;
+      const link = `${origin}${pathname}#${addressOf(current())}`;
+      try {
+        await navigator.clipboard.writeText(link);
+        setMessage('Link copied. It opens exactly this artwork.');
+      } catch {
+        window.history.replaceState(null, '', link);
+        setMessage('Copying is blocked here. The link is in the address bar.');
+      }
+    },
+    cancel: () => job.current?.abort(),
+  };
 
-  function saveSvg() {
-    const name = `${fileStem(seed, edited || drifting)}.svg`;
-    download(svgBlob(onScreen(), SHEET), name);
-    setStatus(`Saved ${name}.`);
-  }
+  const actions = (
+    <div className="actions">
+      {layout !== 'tabs' && (
+        <button type="button" className="action" onClick={toggleMotion} disabled={!canMove}>
+          {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+          {moving ? 'Pause' : 'Play'}
+        </button>
+      )}
+      <button type="button" className="action" onClick={() => studio.vary(newSeed(), composition)}>
+        <WandSparkles aria-hidden="true" />
+        Vary
+      </button>
+      <button type="button" className="action" onClick={() => studio.shuffle(newSeed())}>
+        <Dices aria-hidden="true" />
+        Shuffle
+      </button>
+      {layout !== 'tabs' && (
+        <Popover.Root>
+          <Popover.Trigger className="action solid">
+            <Download aria-hidden="true" />
+            Save
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner
+              className="positioner"
+              side="top"
+              align="end"
+              sideOffset={8}
+              collisionPadding={8}
+            >
+              <Popover.Popup className="popup">
+                <Popover.Title className="popup-title">Save</Popover.Title>
+                <SavePanel composition={composition} save={save} />
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+    </div>
+  );
+
+  const source = (
+    <a className="source" href={SOURCE}>
+      Source code
+    </a>
+  );
+
+  const heading = (
+    <header className="heading">
+      <div className="masthead">
+        <h1>Moiré</h1>
+        {layout === 'side' && source}
+        <div className="tools">
+          <IconButton label="Undo" disabled={!studio.canUndo} onClick={undo}>
+            <Undo2 aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Redo" disabled={!studio.canRedo} onClick={redo}>
+            <Redo2 aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Reset" disabled={!isEdited} onClick={studio.reset}>
+            <RotateCcw aria-hidden="true" />
+          </IconButton>
+          <IconButton label="Hide controls" onClick={() => setBare(true)}>
+            <Maximize aria-hidden="true" />
+          </IconButton>
+        </div>
+      </div>
+      <Title key={name} ref={title} name={name} composition={composition} />
+      <p className="note">
+        {isEdited && study && <span className="edited">Edited. </span>}
+        {noteOf(study, composition)}
+      </p>
+    </header>
+  );
+
+  const studies = (
+    <nav className="strip" aria-label="Studies" ref={strip}>
+      {STUDIES.map((item) => (
+        <button
+          type="button"
+          key={item.id}
+          className="study"
+          title={item.name}
+          aria-pressed={item === study}
+          onClick={() => studio.openStudy(item)}
+        >
+          <Picture composition={item.composition} width={88} height={66} zoom={1.5} />
+          <span>{item.name}</span>
+        </button>
+      ))}
+    </nav>
+  );
+
+  const section = { studio, target, onTarget: setTarget };
+  const choosePlate = { id: plate, onPlate: setPlate };
 
   return (
-    <main className="app" data-sliding={sliding || undefined}>
-      <header className="head">
-        <h1>Moiré</h1>
-        <p className="fringes">{fringeReading(settings)}</p>
-      </header>
-
-      <div className="sheet">
-        <Artwork
-          settings={settings}
-          drifting={drifting}
-          motion={motion}
-          speed={reducedMotion ? 0.5 : 1}
-          onSlide={(shiftX, shiftY) => change('b', { shiftX, shiftY })}
-          onSlidingChange={setSliding}
-        />
-      </div>
-
-      <div className="panel">
-        <section className="layers" aria-label="Layers">
-          <LayerRow id="a" layer={settings.a} onChange={(update) => change('a', update)} />
-          <LayerRow id="b" layer={settings.b} onChange={(update) => change('b', update)} />
-        </section>
-
-        <section className="verniers" aria-label="Geometry">
-          <ToggleGroup
-            className="parameters"
-            aria-label="Parameter to adjust"
-            value={[parameter]}
-            onValueChange={([next]) => next && setParameter(next as NumericKey)}
-          >
-            {PARAMETERS.map(({ key, label }) => (
-              <Toggle key={key} value={key} className="parameter">
-                {label}
-              </Toggle>
-            ))}
-          </ToggleGroup>
-          {PARAMETERS.map((item) => (
-            <Vernier
-              key={item.key}
-              parameter={item}
-              settings={settings}
-              active={item.key === parameter}
-              onChange={(id, value) => change(id, { [item.key]: value })}
-            />
-          ))}
-          <p className="hint">
-            {settings.b.visible
-              ? 'Drag the artwork to slide layer B over layer A.'
-              : 'Show layer B to drag it or let it drift.'}
+    <Tooltip.Provider delay={500}>
+      <div
+        className="app"
+        data-layout={layout}
+        data-bare={bare || undefined}
+        data-composition={encode(composition)}
+      >
+        <main className="sheet">
+          <Artwork
+            studio={studio}
+            playing={moving}
+            calm={calm}
+            target={target}
+            stage={stage}
+            onFrame={onFrame}
+          />
+          <p className="status" role="status">
+            {message}
           </p>
-        </section>
-
-        <section className="presets" aria-label="Presets">
-          <ul>
-            {PRESETS.map((preset) => (
-              <li key={preset.seed}>
-                <button
-                  type="button"
-                  className="preset"
-                  aria-pressed={preset.seed === seed}
-                  data-edited={(preset.seed === seed && edited) || undefined}
-                  onClick={() => show(preset.seed)}
-                >
-                  {preset.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="origin" aria-label="Seed and background">
-          <div className="field">
-            <label htmlFor="seed">Seed</label>
-            <NumberInput
-              id="seed"
-              value={seed}
-              min={0}
-              max={MAX_SEED}
-              step={1}
-              decimals={0}
-              onCommit={show}
-            />
-          </div>
-          <div className="field">
-            <span aria-hidden="true">Background</span>
-            <ColorPicker
-              subject="Background"
-              value={settings.background}
-              onChange={(color) =>
-                edit((current) => ({
-                  ...current,
-                  background: normalizeColor(color, current.background),
-                }))
-              }
-            />
-          </div>
-          <a href="https://github.com/jmjhocquard/moire">Source code</a>
-        </section>
+          {layout === 'tabs' && !bare && canMove && (
+            <button
+              type="button"
+              className="overlay"
+              aria-label={moving ? 'Pause' : 'Play'}
+              onClick={toggleMotion}
+            >
+              {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+            </button>
+          )}
+          {bare && (
+            <button type="button" className="unhide" onClick={() => setBare(false)}>
+              <Eye aria-hidden="true" />
+              Show controls
+            </button>
+          )}
+        </main>
+        {!bare && layout !== 'tabs' && (
+          <>
+            {studies}
+            <div className="panel">
+              {heading}
+              <div className="sections">
+                <div className="column">
+                  <FormSection {...section} />
+                  <ColorSection studio={studio} />
+                </div>
+                <PlateSection {...section} {...choosePlate} withColor />
+              </div>
+              <footer className="footer">{actions}</footer>
+            </div>
+          </>
+        )}
+        {!bare && layout === 'tabs' && (
+          <Tabs.Root className="pocket" defaultValue="studies">
+            {heading}
+            <div className="pages">
+              <Tabs.Panel value="studies" className="page">
+                {actions}
+                {studies}
+                {source}
+              </Tabs.Panel>
+              <Tabs.Panel value="form" className="page">
+                <FormSection {...section} />
+              </Tabs.Panel>
+              <Tabs.Panel value="plates" className="page">
+                <PlateSection {...section} {...choosePlate} withColor={false} />
+              </Tabs.Panel>
+              <Tabs.Panel value="color" className="page">
+                <ColorSection studio={studio}>
+                  {(['a', 'b'] as const).map((id) => (
+                    <div key={id} className="plate-inks">
+                      <h4>
+                        Plate {id.toUpperCase()}
+                        {!composition[id].on && ', off'}
+                      </h4>
+                      <PlateColor studio={studio} id={id} />
+                    </div>
+                  ))}
+                </ColorSection>
+              </Tabs.Panel>
+              <Tabs.Panel value="save" className="page">
+                <SavePanel composition={composition} save={save} />
+              </Tabs.Panel>
+            </div>
+            <Tabs.List className="tabs">
+              <Tabs.Tab value="studies" className="tab">
+                <Images aria-hidden="true" />
+                Studies
+              </Tabs.Tab>
+              <Tabs.Tab value="form" className="tab">
+                <Shapes aria-hidden="true" />
+                Form
+              </Tabs.Tab>
+              <Tabs.Tab value="plates" className="tab">
+                <Layers2 aria-hidden="true" />
+                Plates
+              </Tabs.Tab>
+              <Tabs.Tab value="color" className="tab">
+                <Blend aria-hidden="true" />
+                Color
+              </Tabs.Tab>
+              <Tabs.Tab value="save" className="tab">
+                <Download aria-hidden="true" />
+                Save
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.Root>
+        )}
       </div>
-
-      <footer className="actions">
-        <p className="status" role="status">
-          {status}
-        </p>
-        <Button
-          className="action"
-          disabled={!settings.b.visible && !drifting}
-          focusableWhenDisabled
-          onClick={toggleDrift}
-        >
-          {drifting ? 'Pause drift' : 'Start drift'}
-        </Button>
-        <Button className="action" onClick={randomize}>
-          Randomize
-        </Button>
-        <Button
-          className="action"
-          disabled={!edited && !drifting}
-          focusableWhenDisabled
-          onClick={reset}
-        >
-          Reset
-        </Button>
-        <SavePopover busy={saving} onSavePng={savePng} onSaveSvg={saveSvg} />
-      </footer>
-    </main>
+    </Tooltip.Provider>
   );
 }
