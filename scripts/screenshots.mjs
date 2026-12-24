@@ -53,7 +53,7 @@ for (const name of names) {
   pictures.push(picture.toString('base64'));
   await page.getByRole('button', { name: 'Show controls' }).click();
 }
-await page.setViewportSize({ width: 1600, height: 1200 });
+await page.setViewportSize({ width: 1200, height: 900 });
 await page.setContent(`
   <style>body { margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; background: #fff }
   img { display: block; width: 100% }</style>

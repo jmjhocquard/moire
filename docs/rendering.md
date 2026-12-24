@@ -21,10 +21,33 @@ directly.
 
 Fixing the composition's choices when the shader is compiled mattered far more than the host. The same
 frame took 241 ms in software when those choices were uniforms, and 102 ms when every value was a
-constant. The renderer now compiles a shader for each kind of scene in the background. It fixes the
-choices but not the numbers, and its own frame time has not been measured yet.
+constant. The renderer therefore compiles a shader for each kind of scene in the background. It
+fixes the choices but not the numbers, so moving a slider never waits for a new shader.
 
-Tracing a composition to SVG took between 0.1 and 1.5 s, measured with two runs side by side. That is
-too slow to animate but well suited to export. Across 75 compositions at 800 by 600 pixels, traced
-files differ from the shader by 0.3 to 5.6 levels out of 255 on average, and at most 1.2% of pixels
-differ by more than 70 levels.
+## The finished renderer
+
+Measured on the same day with the sixteen studies, moving, each frame forced to finish with
+`readPixels`. The machine was busy with other work. The software column is therefore the fastest of ten
+frames, and even that varied between runs.
+
+| Measure                                          | GPU                  | Software         |
+| ------------------------------------------------ | -------------------- | ---------------- |
+| One frame, by study                              | 2.1 to 3.2 ms        | 76 to 249 ms     |
+| Size and samples per pixel of that frame         | 2560 by 1600, four   | 1100 by 800, one |
+| Playing Phosphor in a window of 1440 by 900      | 59 drawings a second | 7 a second       |
+| Saving Phosphor as a PNG of 3000 by 3000 pixels  | 0.5 s                | 40 s             |
+
+While things move, the app lowers the samples per pixel, and then the resolution, to keep up. The GPU
+kept nine samples per pixel while playing. Software rendering fell to one sample at 60% of the
+resolution, and drew in full quality again at rest. Without a graphics card, motion is a slide show, but
+every still picture and every export is the same.
+
+## SVG
+
+SVG export traces the pattern in a worker, which took up to 2.3 s for the artwork measured here. That is
+too slow to animate but well suited to export. The studies make files of 0.03 to 0.75 MB. Dots at the
+finest spacing on both plates made one of 7.7 MB in 11 s.
+
+Across 75 compositions at 800 by 600 pixels (16 studies, 35 shuffled and 24 varied), traced files differ
+from the shader by 0.3 to 5.1 levels out of 255 on average, and at most 1.0% of pixels differ by more
+than 70 levels.
