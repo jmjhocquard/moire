@@ -1,0 +1,43 @@
+{
+  "name": "moire",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Explore the art of interference: an optical-art pattern laboratory that runs entirely in your browser.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.14.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite --port 4333 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4333 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "screenshots": "node scripts/screenshots.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.10.0",
+    "@fontsource-variable/space-grotesk": "5.3.1",
+    "@fontsource/space-mono": "5.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

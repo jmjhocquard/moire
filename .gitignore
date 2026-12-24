@@ -1,0 +1,17 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.log
+.env*
+
+# Local agent tooling
+.claude/
+.agents/
+.omc/
+.mcp.json
+skills-lock.json
+CLAUDE.md
+PROJECT.md
+SPRINT-TOOLS.md
+LAUNCH.txt

@@ -1,0 +1,701 @@
+:root {
+  --ink: #000;
+  --paper: #f5f6f3;
+  --red: #d81b12;
+  --grey: #5a5d58;
+  --mid: #868a83;
+  --band: 22px;
+  --thumb: 18px;
+  --gutter: 24px;
+  --panel-min: 400px;
+  --glide: 240ms;
+  color: var(--ink);
+  background: var(--paper);
+  font:
+    400 14px / 20px "Space Grotesk Variable",
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --glide: 0ms;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+p,
+ul,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Wide layout: the sheet bleeds off three edges, controls take the rest. */
+
+.app {
+  --sheet: min(100dvh, 100vw - var(--panel-min));
+  display: grid;
+  grid-template: "sheet head" auto "sheet panel" minmax(0, 1fr) "sheet actions" auto / var(--sheet) minmax(
+      0,
+      560px
+    );
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.sheet {
+  grid-area: sheet;
+  width: var(--sheet);
+  height: var(--sheet);
+}
+
+.artwork {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+}
+
+.artwork[data-loose] {
+  cursor: grab;
+}
+
+.app[data-sliding] .artwork {
+  cursor: grabbing;
+}
+
+.head {
+  grid-area: head;
+  padding: 20px var(--gutter) 16px;
+  font-size: 24px;
+  line-height: 28px;
+  letter-spacing: -0.03em;
+}
+
+.head h1 {
+  font: inherit;
+  font-weight: 700;
+}
+
+.fringes {
+  min-height: 56px;
+  max-width: 17em;
+  text-wrap: balance;
+}
+
+.panel {
+  grid-area: panel;
+  padding: 0 var(--gutter);
+  overflow-y: auto;
+}
+
+/* Layers */
+
+.layers {
+  padding-bottom: 12px;
+  border-top: 2px solid var(--ink);
+}
+
+.layer {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 28px 44px;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  --layer: var(--ink);
+}
+
+.layer[data-layer="b"] {
+  --layer: var(--red);
+}
+
+.layer-letter {
+  color: var(--layer);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.families {
+  display: flex;
+  gap: 4px;
+}
+
+.family {
+  display: grid;
+  place-items: center;
+  min-width: 60px;
+  height: 28px;
+  padding: 0 10px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.family:hover {
+  box-shadow: inset 0 -2px var(--layer, var(--ink));
+}
+
+.family[data-checked] {
+  background: var(--layer, var(--ink));
+  color: var(--paper);
+}
+
+.swatch {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--ink);
+}
+
+.text-button {
+  height: 28px;
+  text-align: right;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Verniers */
+
+.parameters {
+  display: none;
+}
+
+.verniers {
+  padding: 12px 0 16px;
+  border-top: 2px solid var(--ink);
+}
+
+.vernier {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 56px;
+  align-items: center;
+  column-gap: 12px;
+  margin-bottom: 8px;
+}
+
+.vernier-label {
+  font-weight: 500;
+}
+
+.scale {
+  --layer: var(--ink);
+}
+
+.scale[data-layer="b"] {
+  --layer: var(--red);
+}
+
+.scale-control {
+  display: flex;
+  align-items: center;
+  height: var(--band);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.scale-track {
+  width: 100%;
+  height: 100%;
+}
+
+/* Each thumb is a pointer that rests on the rule it shares with the other layer. */
+.thumb {
+  width: 12px;
+  height: var(--thumb);
+  background: var(--layer);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+  transition:
+    inset-inline-start var(--glide) cubic-bezier(0.2, 0, 0, 1),
+    height 80ms linear;
+}
+
+.scale[data-layer="b"] .thumb {
+  clip-path: polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%);
+}
+
+.rule {
+  position: relative;
+  height: 4px;
+  background: linear-gradient(var(--mid), var(--mid)) center / 100% 1px no-repeat;
+}
+
+.difference {
+  position: absolute;
+  height: 4px;
+  background: var(--ink);
+  transition:
+    left var(--glide) cubic-bezier(0.2, 0, 0, 1),
+    width var(--glide) cubic-bezier(0.2, 0, 0, 1);
+}
+
+.readings {
+  display: grid;
+  gap: 4px;
+}
+
+.reading {
+  height: var(--band);
+}
+
+.reading[data-layer="b"] {
+  color: var(--red);
+}
+
+.number {
+  display: block;
+  width: 100%;
+  height: var(--band);
+  padding: 0;
+  border: 0;
+  background: none;
+  font:
+    400 13px / 20px "Space Mono",
+    monospace;
+  text-align: right;
+}
+
+.number:hover {
+  box-shadow: inset 0 -1px currentColor;
+}
+
+.number:focus {
+  outline: none;
+  box-shadow: inset 0 -2px currentColor;
+}
+
+.hint {
+  color: var(--grey);
+}
+
+/* Follow the hand directly. Only jumps, such as opening a preset, glide. */
+.vernier-scale:has([data-dragging]) :is(.thumb, .difference),
+.app[data-sliding] :is(.thumb, .difference) {
+  transition: none;
+}
+
+/* A hidden layer keeps its position, in grey. */
+.scale[data-ghost] .thumb {
+  background: var(--mid);
+}
+
+.scale-note {
+  height: var(--band);
+  color: var(--grey);
+  line-height: var(--band);
+}
+
+/* The thumb is clipped to its shape, so focus is drawn on the band instead. */
+.scale:has(:focus-visible) .scale-control {
+  outline: 2px solid var(--ink);
+  outline-offset: 0;
+}
+
+/* Presets, seed, background */
+
+.presets {
+  padding: 8px 0;
+  border-top: 2px solid var(--ink);
+}
+
+.presets ul {
+  display: grid;
+  grid-template: repeat(4, 28px) / 1fr 1fr;
+  grid-auto-flow: column;
+}
+
+.preset {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding-left: 18px;
+  text-align: left;
+}
+
+.preset:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.preset[aria-pressed="true"] {
+  font-weight: 700;
+}
+
+.preset[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--ink);
+  background: var(--ink);
+}
+
+.preset[data-edited]::before {
+  background: none;
+}
+
+.origin {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 48px;
+  border-top: 2px solid var(--ink);
+}
+
+.origin a {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 500;
+}
+
+.field .number {
+  width: 48px;
+  height: 28px;
+}
+
+/* Actions */
+
+.actions {
+  grid-area: actions;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0 8px;
+  padding: 0 var(--gutter) var(--gutter);
+}
+
+.status {
+  grid-column: 1 / -1;
+  min-height: 28px;
+  padding: 4px 0;
+}
+
+.action {
+  display: grid;
+  place-items: center start;
+  height: 44px;
+  border-top: 2px solid var(--ink);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  transition:
+    background-color 80ms linear,
+    color 80ms linear;
+}
+
+.action:hover:not([data-disabled]) {
+  padding-left: 8px;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.action:active:not([data-disabled]) {
+  background: var(--red);
+  color: var(--paper);
+}
+
+.action[data-disabled] {
+  border-color: var(--mid);
+  color: var(--mid);
+  cursor: default;
+}
+
+.action-primary {
+  padding-left: 8px;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* Popovers */
+
+.positioner {
+  z-index: 1;
+}
+
+.popup {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+}
+
+.popup:focus {
+  outline: none;
+}
+
+.popup-title {
+  margin: 0;
+  font: inherit;
+  font-weight: 700;
+}
+
+.swatches {
+  display: grid;
+}
+
+.swatch-option,
+.custom-color {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.swatch-option[data-checked] {
+  font-weight: 700;
+}
+
+.swatch-option:hover,
+.custom-color:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.custom-color input {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--ink);
+  background: none;
+  cursor: pointer;
+}
+
+/* Narrow layout: the sheet stays in view, one parameter shows at a time. */
+
+@media (max-width: 799px) and (orientation: portrait), (max-width: 599px) {
+  :root {
+    --band: 44px;
+    --thumb: 26px;
+    --gutter: 16px;
+  }
+
+  .app {
+    --sheet: min(100vw, 47dvh);
+    grid-template: "head" auto "sheet" auto "panel" minmax(0, 1fr) "actions" auto / minmax(0, 1fr);
+  }
+
+  .sheet {
+    justify-self: center;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 48px;
+    padding-block: 0;
+    font-size: 20px;
+    line-height: 20px;
+  }
+
+  .fringes {
+    min-height: 0;
+    max-width: none;
+    font-size: 14px;
+    line-height: 16px;
+    letter-spacing: 0;
+  }
+
+  .layers,
+  .verniers {
+    border-top: 0;
+  }
+
+  .layers {
+    padding: 4px 0;
+  }
+
+  .layer {
+    grid-template-columns: 20px minmax(0, 1fr) 44px 44px;
+    gap: 8px;
+    height: 48px;
+  }
+
+  /* iOS zooms the page when a focused input has type smaller than 16px. */
+  .number {
+    font-size: 16px;
+  }
+
+  .family,
+  .swatch,
+  .text-button,
+  .field .number {
+    height: 44px;
+  }
+
+  .swatch {
+    width: 44px;
+  }
+
+  .parameters {
+    display: grid;
+    grid-template-columns: repeat(5, auto);
+    justify-content: space-between;
+    border-top: 2px solid var(--ink);
+  }
+
+  .parameter {
+    height: 44px;
+    font-weight: 500;
+  }
+
+  .parameter[data-pressed] {
+    box-shadow: inset 0 4px var(--ink);
+    font-weight: 700;
+  }
+
+  .verniers {
+    padding-top: 0;
+  }
+
+  .vernier {
+    display: none;
+    grid-template-columns: minmax(0, 1fr) 60px;
+  }
+
+  .vernier[data-active] {
+    display: grid;
+  }
+
+  .vernier-label {
+    display: none;
+  }
+
+  .vernier-scale {
+    padding-inline: 12px;
+  }
+
+  .thumb {
+    width: 18px;
+  }
+
+  .presets ul {
+    grid-template-rows: repeat(4, 44px);
+  }
+
+  .preset[aria-pressed="true"]::before {
+    top: 18px;
+  }
+
+  .origin {
+    height: 64px;
+    gap: 16px;
+  }
+
+  .actions {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    border-top: 2px solid var(--ink);
+  }
+
+  .status:empty {
+    display: none;
+  }
+
+  .action {
+    height: 48px;
+    border-top: 0;
+  }
+
+  .popup .action {
+    border-top: 2px solid var(--ink);
+  }
+
+  .swatch-option,
+  .custom-color {
+    min-height: 48px;
+  }
+
+  .custom-color input {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Short windows: put the reading beside the name to leave room for the controls. */
+@media (max-height: 819px) and (min-width: 600px) and (orientation: landscape) {
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 56px;
+    padding-block: 0;
+  }
+
+  .fringes {
+    min-height: 0;
+    max-width: none;
+    font-size: 14px;
+    line-height: 18px;
+    letter-spacing: 0;
+  }
+}
+
+/* A phone on its side. */
+@media (max-width: 799px) and (orientation: landscape) {
+  :root {
+    --panel-min: 340px;
+    --gutter: 16px;
+  }
+}

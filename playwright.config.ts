@@ -1,0 +1,38 @@
+import { defineConfig, devices } from '@playwright/test';
+
+const PORT = 4334;
+const deployed = process.env.MOIRE_URL;
+
+export default defineConfig({
+  testDir: 'e2e',
+  fullyParallel: true,
+  workers: 3,
+  forbidOnly: Boolean(process.env.CI),
+  reporter: process.env.CI ? [['github'], ['list']] : 'list',
+  use: {
+    baseURL: deployed ?? `http://localhost:${PORT}/moire/`,
+    trace: 'retain-on-failure',
+  },
+  projects: [
+    {
+      name: 'desktop',
+      testIgnore: /mobile\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'mobile',
+      testMatch: /(mobile|accessibility)\.spec\.ts/,
+      use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
+    },
+  ],
+  // Test the production build, served from the same subpath as GitHub Pages.
+  ...(deployed
+    ? {}
+    : {
+        webServer: {
+          command: `pnpm exec vite preview --port ${PORT} --strictPort`,
+          url: `http://localhost:${PORT}/moire/`,
+          reuseExistingServer: false,
+        },
+      }),
+});
