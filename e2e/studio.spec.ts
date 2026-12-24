@@ -1,4 +1,5 @@
-import { STUDIES } from '../src/engine/studies';
+import { encode } from '../src/engine/share';
+import { FIRST, STUDIES } from '../src/engine/studies';
 import {
   artwork,
   composition,
@@ -309,7 +310,9 @@ test('dragging never moves a plate that is off', async ({ page }) => {
   const { a, b } = await composition(page);
   expect(a.x).toBeGreaterThan(0);
   expect(b.x).toBe(0);
+  await expect(page.getByText('Dragging moves plate A.')).toBeVisible();
   await press(page, 'Turn on plate B');
+  await expect(page.getByRole('switch', { name: 'Print Plate B' })).toBeFocused();
   await expect(slider(page, 'Plate B weight')).toBeAttached();
 });
 
@@ -482,6 +485,62 @@ test('settings can be changed while it moves', async ({ page }) => {
   expect(moment).toBeGreaterThan(0);
 });
 
+test('undo during play returns to the moment of the change, not to the start', async ({ page }) => {
+  await open(page);
+  const still = await composition(page);
+  await press(page, 'Play');
+  await page.waitForTimeout(500);
+  await type(page, 'Form height value', '30');
+  const edited = await composition(page);
+  expect(edited.moment).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual({ ...still, moment: edited.moment });
+
+  await press(page, 'Play');
+  await page.waitForTimeout(500);
+  await press(page, 'Vary');
+  const varied = await composition(page);
+  expect(varied.moment).toBeGreaterThan(edited.moment);
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual({ ...still, moment: varied.moment });
+});
+
+test('it keeps moving while it is dragged, and when a plate goes off and on', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 600 });
+  await open(page, 'bathysphere');
+  const box = await artwork(page).boundingBox();
+  if (!box) throw new Error('No artwork');
+  await press(page, 'Play');
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.mouse.down();
+  const seen = [];
+  for (let i = 1; i <= 15; i++) {
+    await page.mouse.move(box.x + 300 + i, box.y + 300);
+    await page.waitForTimeout(50);
+    seen.push((await composition(page)).moment);
+  }
+  await page.mouse.up();
+  expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  expect(new Set(seen).size).toBeGreaterThan(5);
+
+  await page.getByRole('switch', { name: 'Print Plate A' }).click();
+  const { moment } = await composition(page);
+  expect(moment).toBeGreaterThanOrEqual(seen.at(-1) as number);
+  await page.waitForTimeout(300);
+  await page.getByRole('switch', { name: 'Print Plate A' }).click();
+  expect((await composition(page)).moment).toBe(moment);
+});
+
+test('a link to a moment of a study keeps its name', async ({ page }) => {
+  await open(page, encode({ ...FIRST.composition, moment: 0.25 }));
+  await expect(page.getByRole('heading', { name: 'Tidewater' })).toBeVisible();
+  await expect(page.getByText('Edited.')).toBeVisible();
+  expect((await composition(page)).moment).toBe(0.25);
+  await press(page, 'Reset');
+  expect(await composition(page)).toEqual(FIRST.composition);
+});
+
 test('motion respects reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
@@ -520,6 +579,37 @@ test('a lost drawing context comes back with the same picture', async ({ page })
   });
   await page.waitForTimeout(500);
   expectSame(await picture(page), before);
+});
+
+test('a drawing that fails is reported once and tried again after a change', async ({
+  page,
+  problems,
+}) => {
+  await open(page);
+  await press(page, 'Play');
+  await page.evaluate(() => {
+    const { prototype } = WebGL2RenderingContext;
+    const original = prototype.getProgramParameter;
+    prototype.getProgramParameter = function (program, name) {
+      return name === this.LINK_STATUS ? false : original.call(this, program, name);
+    };
+    Object.assign(window, {
+      repair: () => {
+        prototype.getProgramParameter = original;
+      },
+    });
+  });
+  await pick(page, 'Form', 'Silk');
+  await expect(page.getByRole('status')).toContainText('could not draw');
+  await page.waitForTimeout(500);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain('did not compile');
+  await expect(page.locator('canvas[data-settled]')).toHaveCount(0);
+  await page.evaluate('repair()');
+  problems.length = 0;
+  await type(page, 'Form depth value', '50');
+  await press(page, 'Pause');
+  await settled(page);
 });
 
 test('it works in a browser without WebGL', async ({ page }) => {

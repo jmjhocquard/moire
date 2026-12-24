@@ -165,6 +165,58 @@ test('a failed PNG is reported, and the page still works', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('Saved moire-tidewater.svg.');
 });
 
+test('a PNG is not saved when the drawing context is lost halfway', async ({ page }) => {
+  await page.addInitScript(() => {
+    const contexts: WebGL2RenderingContext[] = [];
+    Object.assign(window, { contexts });
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: unknown[]
+    ) {
+      const context = Reflect.apply(original, this, args);
+      if (args[0] === 'webgl2' && context) contexts.push(context);
+      return context;
+    } as typeof original;
+  });
+  await open(page, 'phosphor');
+  await openSave(page);
+  await pick(page, 'Shape', 'Square');
+  await press(page, 'Save PNG');
+  await expect(page.getByRole('button', { name: /^Cancel, \d+%$/ })).toBeVisible();
+  await page.evaluate(() => {
+    const { contexts } = window as unknown as { contexts: WebGL2RenderingContext[] };
+    const tile = contexts.find(({ canvas }) => canvas.width === 500 && canvas.height === 500);
+    if (!tile) throw new Error('No tile');
+    tile.getExtension('WEBGL_lose_context')?.loseContext();
+  });
+  await expect(page.getByRole('status')).toContainText('could not create the PNG');
+  await expect(page.getByRole('button', { name: 'Save PNG' })).toBeVisible();
+});
+
+test('saving an SVG shows that it is working, and saves once', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown) {
+      setTimeout(() => Reflect.apply(postMessage, this, [message]), 800);
+    };
+  });
+  await open(page);
+  await openSave(page);
+  const files: string[] = [];
+  page.on('download', (file) => files.push(file.suggestedFilename()));
+  const button = page.getByRole('button', { name: 'Save SVG' });
+  await button.click();
+  await expect(page.getByRole('status')).toHaveText('Tracing the SVG…');
+  await expect(button).toHaveAttribute('aria-disabled', 'true');
+  await expect(button).toBeFocused();
+  await button.click({ force: true });
+  await expect(page.getByRole('status')).toHaveText('Saved moire-tidewater.svg.');
+  await expect(button).not.toHaveAttribute('aria-disabled');
+  await page.waitForTimeout(1000);
+  expect(files).toEqual(['moire-tidewater.svg']);
+});
+
 test('a copied link opens the same artwork elsewhere', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page);

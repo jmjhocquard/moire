@@ -12,6 +12,7 @@ interface ArtworkProps {
   target: Target | null;
   stage: RefObject<Stage | null>;
   onFrame(shown: Composition): void;
+  onFail(): void;
 }
 
 /** Fingers on the artwork, and the artwork they took hold of. */
@@ -34,23 +35,24 @@ function gauge(points: Hold['points']) {
 
 const TARGET_NAMES: Record<Target, string> = { form: 'Form', a: 'Plate A', b: 'Plate B' };
 
-export function Artwork({ studio, playing, calm, target, stage, onFrame }: ArtworkProps) {
+export function Artwork({ studio, playing, calm, target, stage, onFrame, onFail }: ArtworkProps) {
   const { composition, jumps, edit } = studio;
   const canvas = useRef<HTMLCanvasElement>(null);
   const shade = useRef<HTMLCanvasElement>(null);
   const hold = useRef<Hold | null>(null);
   const lastJump = useRef(jumps);
   const isCalm = useRef(calm);
-  const report = useRef(onFrame);
+  const report = useRef({ onFrame, onFail });
   const [held, setHeld] = useState(false);
   isCalm.current = calm;
-  report.current = onFrame;
+  report.current = { onFrame, onFail };
 
   useEffect(() => {
     if (!canvas.current || !shade.current) return;
     const created = createStage(canvas.current, shade.current, {
       isCalm: () => isCalm.current,
-      onFrame: (shown) => report.current(shown),
+      onFrame: (shown) => report.current.onFrame(shown),
+      onFail: () => report.current.onFail(),
     });
     stage.current = created;
     const observer = new ResizeObserver(created.resize);
@@ -67,6 +69,7 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame }: Artwo
     lastJump.current = jumps;
   }, [composition, jumps, stage]);
 
+  // After `show`, because stopping takes the moment from the composition.
   useEffect(() => stage.current?.play(playing), [playing, stage]);
 
   function begin() {

@@ -360,7 +360,7 @@ svg {
   gap: 0.75rem;
 }
 
-.brand h1 {
+.brand-name {
   font-weight: 700;
   font-size: 0.9375rem;
   font-stretch: 112%;
@@ -502,6 +502,7 @@ svg {
   grid-template-columns: calc(50% - 0.25rem) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 1.25rem;
+  padding-bottom: 0.25rem;
 }
 
 .app[data-layout='stack'] .masthead {
@@ -509,22 +510,20 @@ svg {
 }
 
 .app[data-layout='stack'] .title {
-  grid-row: 1 / 3;
+  grid-area: 2 / 1;
 }
 
 .app[data-layout='stack'] .brand {
-  grid-area: 2 / 2;
-  align-self: start;
-  padding: 0.125rem 0 0.375rem;
+  grid-area: 1 / 1;
 }
 
 .app[data-layout='stack'] .tools {
   grid-area: 1 / 3 / 3;
+  align-self: center;
 }
 
 .app[data-layout='stack'] .note {
-  grid-area: 1 / 2;
-  align-self: end;
+  grid-area: 1 / 2 / 3;
   min-height: 0;
 }
 
@@ -976,20 +975,20 @@ svg {
 
 .solid,
 .action:active:not(:disabled),
-.button:active:not(:disabled) {
+.button:active:not(:disabled, [aria-disabled]) {
   background: var(--text);
   color: var(--ground);
 }
 
 .action:disabled,
-.button:disabled {
+.button:is(:disabled, [aria-disabled]) {
   opacity: 0.4;
   cursor: default;
 }
 
 @media (hover: hover) {
   .action:not(.solid, :disabled):hover,
-  .button:not(.solid, :disabled):hover {
+  .button:not(.solid, :disabled, [aria-disabled]):hover {
     background: var(--faint);
   }
 }

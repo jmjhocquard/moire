@@ -32,8 +32,8 @@ interface State extends Entry {
 type Action =
   | { type: 'edit'; change: (current: Composition) => Composition; gesture: string; at: number }
   | { type: 'open'; entry: Entry }
-  | { type: 'jump'; composition: Composition }
-  | { type: 'settle'; moment: number }
+  | { type: 'jump'; change: (from: Entry) => Composition }
+  | { type: 'settle' }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -48,14 +48,22 @@ const fromStudy = (study: Study): Entry => ({
 
 const entryOf = ({ composition, base, study }: State): Entry => ({ composition, base, study });
 
-export const isSame = (a: Composition, b: Composition) => encode(a) === encode(b);
+const isSame = (a: Composition, b: Composition) => encode(a) === encode(b);
 
-function reduce(state: State, action: Action): State {
-  const remember = { past: [...state.past, entryOf(state)].slice(-HISTORY), future: [] };
+interface Step {
+  action: Action;
+  /** The moment on screen while the artwork moves, which runs ahead of the settings. */
+  live: number | null;
+}
+
+function reduce(state: State, { action, live }: Step): State {
+  const moment = live ?? state.composition.moment;
+  const now = { ...entryOf(state), composition: { ...state.composition, moment } };
+  const remember = { past: [...state.past, now].slice(-HISTORY), future: [] };
   switch (action.type) {
     case 'edit': {
-      const composition = normalize(action.change(state.composition), state.composition);
-      if (isSame(composition, state.composition)) return state;
+      const composition = normalize(action.change(now.composition), now.composition);
+      if (isSame(composition, now.composition)) return state;
       const continues =
         state.gesture === action.gesture &&
         action.at - state.at < GESTURE_MS &&
@@ -65,21 +73,16 @@ function reduce(state: State, action: Action): State {
     }
     case 'open':
       return { ...state, ...remember, ...action.entry, gesture: '', jumps: state.jumps + 1 };
-    case 'jump':
-      if (isSame(action.composition, state.composition)) return state;
-      return {
-        ...state,
-        ...remember,
-        composition: action.composition,
-        gesture: '',
-        jumps: state.jumps + 1,
-      };
+    case 'jump': {
+      const composition = action.change(now);
+      if (isSame(composition, now.composition)) return state;
+      return { ...state, ...remember, composition, gesture: '', jumps: state.jumps + 1 };
+    }
     case 'settle': {
-      const composition = normalize(
-        { ...state.composition, moment: action.moment },
-        state.composition,
-      );
-      return { ...state, ...remember, composition, gesture: '' };
+      if (moment === state.composition.moment) return state;
+      // Undo returns to where the artwork stood before it moved.
+      const past = [...state.past, entryOf(state)].slice(-HISTORY);
+      return { ...state, past, future: [], composition: now.composition, gesture: '' };
     }
     case 'undo': {
       const entry = state.past.at(-1);
@@ -88,7 +91,7 @@ function reduce(state: State, action: Action): State {
         ...state,
         ...entry,
         past: state.past.slice(0, -1),
-        future: [entryOf(state), ...state.future],
+        future: [now, ...state.future],
         gesture: '',
         jumps: state.jumps + 1,
       };
@@ -99,7 +102,7 @@ function reduce(state: State, action: Action): State {
       return {
         ...state,
         ...entry,
-        past: [...state.past, entryOf(state)],
+        past: [...state.past, now],
         future,
         gesture: '',
         jumps: state.jumps + 1,
@@ -112,7 +115,13 @@ function readAddress(): Entry | null {
   const found = decode(window.location.hash);
   if (!found) return null;
   if ('composition' in found) return fromStudy(found);
-  return { composition: found, base: found, study: null };
+  // A link made while a study moves differs from the study only in its moment.
+  const study = STUDIES.find(({ composition }) =>
+    isSame({ ...composition, moment: found.moment }, found),
+  );
+  return study
+    ? { ...fromStudy(study), composition: found }
+    : { composition: found, base: found, study: null };
 }
 
 function start(): State {
@@ -126,9 +135,11 @@ export function addressOf(composition: Composition): string {
   return study ? study.id : encode(composition);
 }
 
-export function useStudio() {
-  const [state, dispatch] = useReducer(reduce, null, start);
+/** `live` gives the moment on screen while the artwork moves, and null while it rests. */
+export function useStudio(live: () => number | null) {
+  const [state, send] = useReducer(reduce, null, start);
   const { composition } = state;
+  const dispatch = useCallback((action: Action) => send({ action, live: live() }), [live]);
 
   // Keep the address current, so reloading, bookmarking and sharing all bring the artwork back.
   useEffect(() => {
@@ -145,12 +156,12 @@ export function useStudio() {
     };
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
-  }, []);
+  }, [dispatch]);
 
   const edit = useCallback(
     (gesture: string, change: (current: Composition) => Composition) =>
       dispatch({ type: 'edit', gesture, change, at: performance.now() }),
-    [],
+    [dispatch],
   );
   const editForm = useCallback(
     (change: Partial<Form>) =>
@@ -189,10 +200,11 @@ export function useStudio() {
       const made = compose(seed);
       dispatch({ type: 'open', entry: { composition: made, base: made, study: null } });
     },
-    vary: (seed: number, from: Composition) =>
-      dispatch({ type: 'jump', composition: vary(from, seed) }),
-    reset: () => dispatch({ type: 'jump', composition: state.base }),
-    settle: (moment: number) => dispatch({ type: 'settle', moment }),
+    vary: (seed: number) =>
+      dispatch({ type: 'jump', change: ({ composition }) => vary(composition, seed) }),
+    reset: () => dispatch({ type: 'jump', change: ({ base }) => base }),
+    /** Keep the moment on screen, when the artwork is about to stop. */
+    settle: () => dispatch({ type: 'settle' }),
     undo: () => dispatch({ type: 'undo' }),
     redo: () => dispatch({ type: 'redo' }),
   };

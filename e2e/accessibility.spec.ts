@@ -37,6 +37,33 @@ for (const study of ['tidewater', 'parallax', 'slipped-square', 'shoal']) {
   });
 }
 
+test('every view has one main heading and keeps its content in landmarks', async ({ page }) => {
+  await open(page);
+  const check = async () => {
+    await expect(page.getByRole('heading', { level: 1, name: 'Moiré' })).toHaveCount(1);
+    await expect(page.locator('h1')).toHaveCount(1);
+    const axe = new AxeBuilder({ page }).withRules(['page-has-heading-one', 'region']);
+    const { violations } = await axe.analyze();
+    expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([]);
+  };
+  await check();
+  if (isPhone()) {
+    for (const tab of ['Form', 'Plates', 'Color', 'Save']) {
+      await page.getByRole('tab', { name: tab }).click();
+      await check();
+    }
+  }
+  await press(page, 'Hide controls');
+  await check();
+  await press(page, 'Show controls');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(page.locator('[data-layout=stack]')).toBeVisible();
+  // The button that regained focus shows its name in a tooltip, which is outside every landmark.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.tooltip')).toHaveCount(0);
+  await check();
+});
+
 test('every control can be reached and seen with the keyboard alone', async ({ page }) => {
   test.skip(isPhone(), 'phones have no Tab key');
   await open(page);

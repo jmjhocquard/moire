@@ -75,7 +75,9 @@ function IconButton({ label, disabled = false, onClick, children }: IconButtonPr
 }
 
 export function App() {
-  const studio = useStudio();
+  const stage = useRef<Stage | null>(null);
+  const live = useCallback(() => stage.current?.live() ?? null, []);
+  const studio = useStudio(live);
   const { composition, base, study, isEdited, jumps, undo, redo } = studio;
   const calm = useReducedMotion();
   const layout = useLayout();
@@ -86,7 +88,7 @@ export function App() {
   const [bare, setBare] = useState(false);
   const [message, setMessage] = useState('');
   const [progress, setProgress] = useState<number | null>(null);
-  const stage = useRef<Stage | null>(null);
+  const [tracing, setTracing] = useState(false);
   const title = useRef<TitleHandle>(null);
   const job = useRef<AbortController | null>(null);
   const strip = useRef<HTMLElement>(null);
@@ -187,17 +189,11 @@ export function App() {
   }, []);
 
   /** The composition at the moment on screen, which runs ahead of the settings while it moves. */
-  const current = useCallback(
-    (): Composition => ({
-      ...composition,
-      moment: Number((stage.current?.moment() ?? composition.moment).toFixed(4)),
-    }),
-    [composition],
-  );
+  const current = (): Composition => ({ ...composition, moment: live() ?? composition.moment });
 
   function toggleMotion() {
     if (moving) {
-      studio.settle(stage.current?.moment() ?? 0);
+      studio.settle();
       setPlaying(false);
       return;
     }
@@ -209,6 +205,7 @@ export function App() {
 
   const save: SaveActions = {
     progress,
+    tracing,
     screenRatio: () => {
       const canvas = document.querySelector('.artwork canvas');
       return (canvas && canvas.clientWidth / canvas.clientHeight) || 1;
@@ -235,11 +232,15 @@ export function App() {
     },
     async saveSvg(ratio: number) {
       const file = `${stem()}.svg`;
+      setMessage('');
+      setTracing(true);
       try {
         download(svgBlob(await traceSvg(current(), ratio, `${name}, made with Moiré`)), file);
         setMessage(`Saved ${file}.`);
       } catch {
         setMessage('Your browser could not create the SVG. Try the PNG instead.');
+      } finally {
+        setTracing(false);
       }
     },
     async copyLink() {
@@ -264,7 +265,7 @@ export function App() {
           {moving ? 'Pause' : 'Play'}
         </button>
       )}
-      <button type="button" className="action" onClick={() => studio.vary(newSeed(), composition)}>
+      <button type="button" className="action" onClick={() => studio.vary(newSeed())}>
         <WandSparkles aria-hidden="true" />
         Vary
       </button>
@@ -297,9 +298,12 @@ export function App() {
     </div>
   );
 
+  // The brand heads the page. Where it is out of sight, a hidden heading takes its place.
+  const isBrandHidden = bare || layout === 'tabs';
+  const Name = isBrandHidden ? 'p' : 'h1';
   const brand = (
     <div className="brand">
-      <h1>Moiré</h1>
+      <Name className="brand-name">Moiré</Name>
       <a className="source" href={SOURCE}>
         Source code
       </a>
@@ -363,6 +367,7 @@ export function App() {
         data-composition={encode(composition)}
       >
         <main className="sheet">
+          {isBrandHidden && <h1 className="visually-hidden">Moiré</h1>}
           <Artwork
             studio={studio}
             playing={moving}
@@ -370,11 +375,14 @@ export function App() {
             target={target}
             stage={stage}
             onFrame={onFrame}
+            onFail={() =>
+              setMessage('Your browser could not draw this artwork. Change a setting to try again.')
+            }
           />
           <p className="status" role="status">
-            {message}
+            {message || (tracing && 'Tracing the SVG…')}
           </p>
-          {(bare || layout === 'tabs') && (
+          {isBrandHidden && (
             <div className="overlay">
               {bare && (
                 <button ref={unhide} type="button" onClick={() => setBare(false)}>
@@ -393,7 +401,7 @@ export function App() {
         {!bare && layout !== 'tabs' && (
           <>
             {studies}
-            <div className="panel">
+            <section className="panel" aria-label="Controls">
               {heading}
               <div className="sections">
                 <div className="column">
@@ -403,11 +411,17 @@ export function App() {
                 <PlateSection {...section} {...choosePlate} withColor />
               </div>
               <footer className="footer">{actions}</footer>
-            </div>
+            </section>
           </>
         )}
         {!bare && layout === 'tabs' && (
-          <Tabs.Root className="pocket" value={tab} onValueChange={(next) => setTab(String(next))}>
+          <Tabs.Root
+            className="pocket"
+            role="region"
+            aria-label="Controls"
+            value={tab}
+            onValueChange={(next) => setTab(String(next))}
+          >
             {heading}
             <div className="pages">
               <Tabs.Panel value="studies" className="page">

@@ -1,7 +1,7 @@
 import { Switch } from '@base-ui/react/switch';
 import { Toggle } from '@base-ui/react/toggle';
 import { Dices, Move } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import {
   BLENDS,
   type Composition,
@@ -11,6 +11,7 @@ import {
   PATTERNS,
   PLATE_RANGES,
   type PlateId,
+  POSITION,
   TONES,
 } from '../engine/composition';
 import { fringeSpacing } from '../engine/measure';
@@ -76,7 +77,6 @@ function Heading({ name, chosen, hint }: { name: string; chosen: string; hint: s
 
 /** Where the center sits, and whether dragging the artwork moves it. */
 function Position({ subject, x, y, active, onActivate, onChange }: PositionProps) {
-  const range = { min: -700, max: 700, step: 1 };
   return (
     <div className="row position">
       <span className="row-label" aria-hidden="true">
@@ -95,7 +95,7 @@ function Position({ subject, x, y, active, onActivate, onChange }: PositionProps
         <NumberInput
           label={`${subject} position across`}
           value={x}
-          {...range}
+          {...POSITION}
           onCommit={(next) => onChange({ x: next })}
         />
       </span>
@@ -103,7 +103,7 @@ function Position({ subject, x, y, active, onActivate, onChange }: PositionProps
         <NumberInput
           label={`${subject} position down`}
           value={y}
-          {...range}
+          {...POSITION}
           onCommit={(next) => onChange({ y: next })}
         />
       </span>
@@ -216,7 +216,9 @@ export function PlateSection(props: PlateSectionProps) {
   const { studio, id, onPlate, target, onTarget, withColor } = props;
   const { composition, base, editPlate } = studio;
   const plate = composition[id];
+  const other = id === 'a' ? 'b' : 'a';
   const name = `Plate ${id.toUpperCase()}`;
+  const power = useRef<HTMLElement>(null);
   const tab = (value: PlateId) => {
     const label = `Plate ${value.toUpperCase()}`;
     return { value, label: composition[value].on ? label : `${label}, off` };
@@ -234,6 +236,7 @@ export function PlateSection(props: PlateSectionProps) {
           }}
         />
         <Switch.Root
+          ref={power}
           className="switch"
           checked={plate.on}
           onCheckedChange={(on) => editPlate(id, { on })}
@@ -248,7 +251,7 @@ export function PlateSection(props: PlateSectionProps) {
           <Heading
             name="Pattern"
             chosen={PATTERN_NAMES[plate.pattern]}
-            hint={id === 'a' ? 'printed first, under plate B' : 'printed over plate A'}
+            hint={id === 'a' ? 'printed first, under plate B' : 'measured against plate A'}
           />
           <Choice
             label={`${name} pattern`}
@@ -287,8 +290,17 @@ export function PlateSection(props: PlateSectionProps) {
             {id === 'a'
               ? 'Plate A is off. Its spacing and angle still set those of plate B.'
               : 'Plate B is off. Print it over plate A to see the two interfere.'}
+            {target === other && ` Dragging moves plate ${other.toUpperCase()}.`}
           </p>
-          <button type="button" className="button" onClick={() => editPlate(id, { on: true })}>
+          <button
+            type="button"
+            className="button"
+            onClick={() => {
+              editPlate(id, { on: true });
+              // This button is about to disappear. The switch does the same and stays.
+              power.current?.focus();
+            }}
+          >
             Turn on plate {id.toUpperCase()}
           </button>
         </div>

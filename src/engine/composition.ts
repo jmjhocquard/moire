@@ -94,7 +94,7 @@ export interface Range {
 }
 
 export const MAX_SEED = 99999;
-const POSITION: Range = { min: -700, max: 700, step: 1 };
+export const POSITION: Range = { min: -700, max: 700, step: 1 };
 
 const PLATE_COMMON = {
   weight: { min: 5, max: 100, step: 1 },

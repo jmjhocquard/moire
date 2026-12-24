@@ -19,6 +19,8 @@ const PREVIEW = 104;
 export interface SaveActions {
   /** Share of the PNG that is drawn, or null when nothing is being saved. */
   progress: number | null;
+  /** Whether an SVG is being made. */
+  tracing: boolean;
   /** Width divided by height of the artwork on screen. */
   screenRatio(): number;
   savePng(size: PngSize, ratio: number): void;
@@ -71,7 +73,8 @@ export function SavePanel({ composition, save }: { composition: Composition; sav
           type="button"
           className="button"
           disabled={busy}
-          onClick={() => save.saveSvg(ratio)}
+          aria-disabled={save.tracing || undefined}
+          onClick={() => !save.tracing && save.saveSvg(ratio)}
         >
           <FileCode2 aria-hidden="true" />
           Save SVG
