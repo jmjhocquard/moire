@@ -5,7 +5,7 @@
 ### New
 
 - **Motion studio:** a timeline with keys, waves and editable curves for almost any setting. It has loop,
-  ping-pong and once, speed, direction, tracks that run ahead, eight presets, and motions that can be
+  ping-pong and once, speed, direction, phase offsets, eight presets, and motions that can be
   copied to another artwork
 - **Animations as files:** MP4, WebM, GIF and numbered PNG frames, with progress, cancel and, except for
   MP4, transparent backgrounds
@@ -23,6 +23,9 @@
 - Small pictures of the studies no longer hold up the page while they are drawn
 - Without a graphics card, the page keeps answering while it plays, and draws many times faster
 - An artwork is not lost when the page is reloaded right after a change
+- The controls can be used in high contrast modes that replace colors, and at 400% zoom
+- Focus stays in place when a value is typed or put back
+- The artwork no longer disappears above an open menu in Chromium
 - A plate or form that is chosen but cannot be seen is pointed out, with a way to show it
 
 ### Changed

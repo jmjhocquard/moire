@@ -74,6 +74,16 @@ export function compositionOf({ code }: Saved): Composition | null {
   return found && 'composition' in found ? found.composition : found;
 }
 
+/** The kept artwork that was opened, if it was one. Another version may have written its code. */
+export function ownOf(list: Saved[], base: Composition): Saved | undefined {
+  const code = encode(base);
+  return list.find((item) => {
+    if (item.code === code) return true;
+    const made = compositionOf(item);
+    return made !== null && encode(made) === code;
+  });
+}
+
 export function useSaved() {
   const list = useSyncExternalStore(subscribe, load);
   return {
@@ -87,6 +97,11 @@ export function useSaved() {
         store(load().map((item) => (item.id === id ? { ...item, name } : item))),
       [],
     ),
+    /** Puts back what was deleted, where it was. */
+    restore: useCallback((item: Saved, at: number) => {
+      const list = load();
+      return store([...list.slice(0, at), item, ...list.slice(at)]);
+    }, []),
     remove: useCallback((id: string) => store(load().filter((item) => item.id !== id)), []),
   };
 }

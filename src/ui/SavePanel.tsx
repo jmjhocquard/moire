@@ -1,5 +1,5 @@
 import { Clapperboard, FileCode2, ImageDown, Link2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { PNG_SIZES, type PngSize, pixelsFor } from '../engine/export';
 import {
   canFilm,
@@ -98,11 +98,26 @@ interface PanelProps {
   save: SaveActions;
 }
 
-function CancelButton({ save }: { save: SaveActions }) {
+interface MakeButtonProps {
+  save: SaveActions;
+  disabled?: boolean;
+  onMake(): void;
+  icon: ReactNode;
+  children: ReactNode;
+}
+
+/** Starts a file, and cancels it while it is made. One button, so that it keeps its focus. */
+function MakeButton({ save, disabled = false, onMake, icon, children }: MakeButtonProps) {
+  const busy = save.progress !== null;
   return (
-    <button type="button" className="button" onClick={save.cancel}>
-      <X aria-hidden="true" />
-      Cancel, {Math.round((save.progress ?? 0) * 100)}%
+    <button
+      type="button"
+      className={busy ? 'button' : 'button solid'}
+      disabled={!busy && disabled}
+      onClick={busy ? save.cancel : onMake}
+    >
+      {busy ? <X aria-hidden="true" /> : icon}
+      {busy ? `Cancel, ${Math.round((save.progress ?? 0) * 100)}%` : children}
     </button>
   );
 }
@@ -141,18 +156,13 @@ function StillPanel({ studio, save }: PanelProps) {
         <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
       )}
       <div className="save-actions">
-        {busy ? (
-          <CancelButton save={save} />
-        ) : (
-          <button
-            type="button"
-            className="button solid"
-            onClick={() => save.savePng(size, ratio, ground === 'clear')}
-          >
-            <ImageDown aria-hidden="true" />
-            Save PNG
-          </button>
-        )}
+        <MakeButton
+          save={save}
+          icon={<ImageDown aria-hidden="true" />}
+          onMake={() => save.savePng(size, ratio, ground === 'clear')}
+        >
+          Save PNG
+        </MakeButton>
         <button
           type="button"
           className="button"
@@ -276,11 +286,11 @@ function FilmPanel({ studio, save }: PanelProps) {
       {format !== 'png' && (
         <div className="setting">
           <span aria-hidden="true">
-            {format === 'gif' ? 'Runs, 0 for endless' : 'Runs in the file'}
+            {format === 'gif' ? 'Loops, 0 for endless' : 'Loops in the file'}
           </span>
           <span className="reading">
             <NumberInput
-              label={format === 'gif' ? 'Runs, 0 for endless' : 'Runs in the file'}
+              label={format === 'gif' ? 'Loops, 0 for endless' : 'Loops in the file'}
               value={times}
               min={format === 'gif' ? 0 : 1}
               max={50}
@@ -319,19 +329,14 @@ function FilmPanel({ studio, save }: PanelProps) {
         </p>
       )}
       <div className="save-actions">
-        {save.progress !== null ? (
-          <CancelButton save={save} />
-        ) : (
-          <button
-            type="button"
-            className="button solid"
-            disabled={problem !== null || !works}
-            onClick={() => save.saveFilm(request)}
-          >
-            <Clapperboard aria-hidden="true" />
-            Save {FORMAT_NAMES[format]}
-          </button>
-        )}
+        <MakeButton
+          save={save}
+          disabled={problem !== null || !works}
+          icon={<Clapperboard aria-hidden="true" />}
+          onMake={() => save.saveFilm(request)}
+        >
+          Save {FORMAT_NAMES[format]}
+        </MakeButton>
       </div>
     </>
   );

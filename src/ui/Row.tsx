@@ -77,7 +77,11 @@ export function Row(props: RowProps) {
           className="row-label reset"
           aria-label={`Put ${name} back to ${origin}${unit}`}
           title={`Back to ${origin}${unit}`}
-          onClick={onReset}
+          onClick={() => {
+            onReset();
+            // This button is only here while there is something to go back to.
+            input.current?.focus({ preventScroll: true });
+          }}
         >
           {label}
           <RotateCcw aria-hidden="true" />

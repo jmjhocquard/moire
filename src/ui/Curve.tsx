@@ -30,10 +30,11 @@ export function Curve({ ease, onChange }: CurveProps) {
 
   function drag(event: PointerEvent<SVGCircleElement>, index: number) {
     if (!event.currentTarget.hasPointerCapture(event.pointerId) || !box.current) return;
-    const { left, top, width, height } = box.current.getBoundingClientRect();
-    const x = Math.min(1, Math.max(0, (event.clientX - left) / width));
-    const y = 1 + ROOM - ((event.clientY - top) / height) * (1 + 2 * ROOM);
-    set(index, x, Math.min(1 + ROOM, Math.max(-ROOM, y)));
+    // The drawing keeps its shape inside a box of any other, so ask where it really is.
+    const toDrawing = box.current.getScreenCTM()?.inverse();
+    if (!toDrawing) return;
+    const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(toDrawing);
+    set(index, Math.min(1, Math.max(0, x)), Math.min(1 + ROOM, Math.max(-ROOM, 1 - y)));
   }
 
   return (
@@ -54,7 +55,13 @@ export function Curve({ ease, onChange }: CurveProps) {
         ))}
       </svg>
       <div className="curve-numbers">
+        <span aria-hidden="true" />
+        <span aria-hidden="true">Time</span>
+        <span aria-hidden="true">Value</span>
         {HANDLES.flatMap(({ x, y, name }) => [
+          <span key={name} aria-hidden="true">
+            {name}
+          </span>,
           <NumberInput
             key={`${name} time`}
             label={`${name} of the curve, time`}

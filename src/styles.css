@@ -166,6 +166,27 @@ svg {
   }
 }
 
+/* Too low for the artwork above its controls, for example at 400% zoom: the page scrolls instead. */
+@media (max-height: 29rem) and (max-width: 559px) {
+  .app[data-layout='tabs'] {
+    grid-template-rows: max(8rem, 50dvh) auto;
+    overflow-y: auto;
+  }
+
+  .app[data-layout='tabs'] .pages {
+    flex: none;
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .app[data-layout='tabs'] .tabs {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    background: var(--ground);
+  }
+}
+
 .app[data-bare] {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
@@ -388,8 +409,9 @@ select {
 .study span {
   font-stretch: 88%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .study .picture {
@@ -475,6 +497,14 @@ select {
   display: flex;
   align-items: baseline;
   gap: 0.75rem;
+}
+
+/* As tall as every other target on a touch screen, and wide enough for a finger. */
+.brand .source {
+  min-width: var(--target);
+  min-height: var(--target);
+  display: inline-flex;
+  align-items: center;
 }
 
 .brand-name {
@@ -1218,7 +1248,7 @@ select {
 .timeline-body {
   display: flex;
   min-height: 6.5rem;
-  max-height: 13.5rem;
+  max-height: 15rem;
   border-top: 1px solid var(--faint);
 }
 
@@ -1358,6 +1388,13 @@ select {
   background: var(--text);
 }
 
+.lane-toggle:focus-visible,
+.lane-label:focus-visible,
+.key:focus-visible,
+.hand:focus-visible {
+  outline-offset: -2px;
+}
+
 .ruler {
   position: relative;
   cursor: ew-resize;
@@ -1480,6 +1517,7 @@ select {
 .curve svg {
   width: 100%;
   height: auto;
+  overflow: visible;
   border: 1px solid var(--faint);
   touch-action: none;
 }
@@ -1497,15 +1535,25 @@ select {
   stroke-width: 1;
 }
 
+/* The wide edge cannot be seen, but it can be taken hold of. */
 .curve circle {
   fill: var(--text);
+  stroke: transparent;
+  stroke-width: 20px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
   cursor: grab;
 }
 
 .curve-numbers {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.25rem 0.5rem;
+  grid-template-columns: auto 1fr 1fr;
+  align-items: center;
+  gap: 0 0.5rem;
+}
+
+.curve-numbers span {
+  color: var(--quiet);
 }
 
 .curve-numbers .number {
@@ -1528,6 +1576,10 @@ select {
   background: var(--text);
   color: var(--ground);
   font-weight: 600;
+}
+
+.status .link {
+  margin-left: 0.5rem;
 }
 
 .actions {
@@ -1575,6 +1627,7 @@ select {
 }
 
 .source {
+  text-decoration: underline;
   color: var(--quiet);
   text-underline-offset: 0.2em;
 }
@@ -1654,6 +1707,7 @@ select {
 }
 
 .dialog .switch {
+  width: fit-content;
   margin: 0.25rem 0 0.5rem;
 }
 
@@ -1688,6 +1742,8 @@ kbd {
 
 .popup {
   width: 19rem;
+  /* Behind a solid popup that scrolls, Chromium leaves out more of the artwork than it covers. */
+  opacity: 0.999;
   max-width: calc(100vw - 1rem);
   padding: 0.875rem;
   background: var(--ground);
@@ -1881,9 +1937,11 @@ kbd {
   order: 2;
 }
 
-.pocket .icon-button {
-  width: 2.75rem;
-  height: 2.75rem;
+@media (pointer: coarse) {
+  .pocket .icon-button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
 }
 
 .pocket .title {
@@ -1897,6 +1955,25 @@ kbd {
   overflow-y: auto;
   padding: 0 1rem 1rem;
   mask-image: linear-gradient(#000 calc(100% - 1rem), transparent);
+}
+
+/* The buttons stay in reach below the choices, where that leaves room for them. */
+@media (min-height: 741px) {
+  .pages .save-actions {
+    position: sticky;
+    bottom: -1rem;
+    z-index: 3;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    margin-bottom: -1rem;
+    padding: 0.5rem 0 1rem;
+    background: var(--ground);
+  }
+
+  .pages .save-actions .button {
+    grid-column: auto;
+  }
 }
 
 .pages .note {
@@ -1998,6 +2075,85 @@ kbd {
 
 .tab:focus-visible {
   outline-offset: -3px;
+}
+
+/* ---------------------------------------------------------------- Colors chosen by the reader */
+
+@media (forced-colors: active) {
+  /* These show the artwork itself, or its colors. */
+  .picture,
+  .palette,
+  .palette span,
+  .ink,
+  .ink span,
+  .tint {
+    forced-color-adjust: none;
+  }
+
+  .glyph,
+  .track,
+  .thumb,
+  .switch-thumb,
+  .hand::before,
+  .hand::after,
+  .key[aria-pressed='true']::before,
+  .fill {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .fill,
+  .hand::before,
+  .hand::after {
+    background: Highlight;
+  }
+
+  .option[data-checked],
+  .grab[data-pressed],
+  .tool[data-popup-open] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .option[data-checked] .glyph {
+    background: HighlightText;
+  }
+
+  .key-button svg {
+    color: CanvasText;
+  }
+
+  .study .picture {
+    outline-color: Highlight;
+  }
+
+  .pictures .option-name,
+  .popup,
+  .status,
+  .overlay,
+  .tooltip {
+    border: 1px solid CanvasText;
+  }
+
+  .button,
+  .action {
+    border: 1px solid ButtonText;
+  }
+
+  .tool:is([aria-expanded='true'], [aria-pressed='true']),
+  .tab[data-active] {
+    text-decoration: underline 3px;
+  }
+
+  .trace path,
+  .curve path {
+    stroke: CanvasText;
+  }
+
+  .curve circle {
+    fill: CanvasText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

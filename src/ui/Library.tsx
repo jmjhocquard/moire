@@ -1,43 +1,59 @@
 import { Popover } from '@base-ui/react/popover';
 import { BookmarkPlus, Ellipsis, Search, Trash2 } from 'lucide-react';
-import { type KeyboardEvent, type Ref, useMemo, useState } from 'react';
+import { type KeyboardEvent, type Ref, useMemo, useRef, useState } from 'react';
 import type { Composition } from '../engine/composition';
 import { CATEGORIES, type Category, categoryOf, STUDIES } from '../engine/studies';
 import { describeArtwork } from './copy';
+import { focusLater } from './focus';
 import { Picture } from './Picture';
 import { compositionOf, type Saved, useSaved } from './saved';
 import type { Studio } from './useStudio';
 
-type Shelf = 'All' | Category | 'Saved';
+type Shelf = 'All' | Category | 'Kept';
 
 interface LibraryProps {
   studio: Studio;
   /** The name to suggest for an artwork that is kept. */
   name: string;
-  onMessage(text: string): void;
+  /** The kept artwork that is open. */
+  own: Saved | undefined;
+  onMessage(text: string, undo?: () => void): void;
   ref?: Ref<HTMLElement>;
 }
 
 const wordsOf = (name: string, note: string, composition: Composition) =>
   `${name} ${note} ${describeArtwork(composition)}`.toLowerCase();
 
+interface SavedMenuProps {
+  item: Saved;
+  onRename(name: string): void;
+  onDelete(): void;
+}
+
 /** Rename or delete an artwork that was kept. */
-function SavedMenu({ item, saved }: { item: Saved; saved: ReturnType<typeof useSaved> }) {
+function SavedMenu({ item, onRename, onDelete }: SavedMenuProps) {
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState(item.name);
   const commit = () => {
     const next = name.trim();
-    if (next && next !== item.name) saved.rename(item.id, next);
+    if (next && next !== item.name) onRename(next);
     else setName(item.name);
   };
   return (
-    <Popover.Root>
+    <Popover.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setName(item.name);
+        setOpen(next);
+      }}
+    >
       <Popover.Trigger className="more" aria-label={`Rename or delete ${item.name}`}>
         <Ellipsis aria-hidden="true" />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner className="positioner" align="end" sideOffset={6} collisionPadding={8}>
           <Popover.Popup className="popup ink-popup">
-            <Popover.Title className="popup-title">Saved artwork</Popover.Title>
+            <Popover.Title className="popup-title">Kept artwork</Popover.Title>
             <div className="ink-fields">
               <input
                 className="hex"
@@ -46,13 +62,19 @@ function SavedMenu({ item, saved }: { item: Saved; saved: ReturnType<typeof useS
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 onBlur={commit}
-                onKeyDown={(event) => event.key === 'Enter' && commit()}
+                onKeyDown={(event) => {
+                  // Escape closes the popup and leaves the name as it was.
+                  if (event.key === 'Escape') setName(item.name);
+                  if (event.key !== 'Enter') return;
+                  commit();
+                  setOpen(false);
+                }}
               />
               <button
                 type="button"
                 className="icon-button"
                 aria-label={`Delete ${item.name}`}
-                onClick={() => saved.remove(item.id)}
+                onClick={onDelete}
               >
                 <Trash2 aria-hidden="true" />
               </button>
@@ -85,7 +107,7 @@ function walk(event: KeyboardEvent<HTMLElement>) {
 }
 
 /** Every study by kind, and the artworks kept in this browser. */
-export function Library({ studio, name, onMessage, ref }: LibraryProps) {
+export function Library({ studio, name, own: opened, onMessage, ref }: LibraryProps) {
   const { composition, study } = studio;
   const saved = useSaved();
   const [shelf, setShelf] = useState<Shelf>('All');
@@ -102,17 +124,37 @@ export function Library({ studio, name, onMessage, ref }: LibraryProps) {
   const matches = (all: string) => words.every((word) => all.includes(word));
   const studies = STUDIES.filter(
     (item) =>
-      shelf !== 'Saved' &&
+      shelf !== 'Kept' &&
       (shelf === 'All' || categoryOf(item) === shelf) &&
       matches(wordsOf(item.name, item.note, item.composition)),
   );
   const own = kept.filter(
     ({ item, composition: made }) =>
-      (shelf === 'Saved' || shelf === 'All') && matches(wordsOf(item.name, 'saved', made)),
+      (shelf === 'Kept' || shelf === 'All') && matches(wordsOf(item.name, 'kept', made)),
   );
   const nothing = studies.length + own.length === 0;
   // Tab comes to the open study, or to the first artwork where that one is not listed.
-  const stop = studies.find((item) => item === study)?.id ?? own[0]?.item.id ?? studies[0]?.id;
+  const stop =
+    studies.find((item) => item === study)?.id ??
+    own.find(({ item }) => item.id === opened?.id)?.item.id ??
+    own[0]?.item.id ??
+    studies[0]?.id;
+  const shelves = useRef<HTMLDivElement>(null);
+
+  function remove(item: Saved) {
+    const at = saved.list.indexOf(item);
+    const shown = own.findIndex((other) => other.item === item);
+    if (!saved.remove(item.id)) return;
+    onMessage(`Deleted ${item.name}.`, () => saved.restore(item, at));
+    // On to the artwork that takes its place, or the one before it.
+    focusLater(() => {
+      const left = shelves.current?.querySelectorAll('.study') ?? [];
+      return (
+        left[Math.min(shown, left.length - 1)] ??
+        shelves.current?.parentElement?.querySelector('select')
+      );
+    });
+  }
 
   return (
     <nav className="library" aria-label="Library" ref={ref}>
@@ -132,7 +174,7 @@ export function Library({ studio, name, onMessage, ref }: LibraryProps) {
           value={shelf}
           onChange={(event) => setShelf(event.target.value as Shelf)}
         >
-          {(['All', ...CATEGORIES, 'Saved'] as Shelf[]).map((value) => (
+          {(['All', ...CATEGORIES, 'Kept'] as Shelf[]).map((value) => (
             <option key={value}>{value}</option>
           ))}
         </select>
@@ -142,9 +184,11 @@ export function Library({ studio, name, onMessage, ref }: LibraryProps) {
           onClick={() => {
             const done = saved.add(name, composition);
             if (done) setText('');
+            // Otherwise nothing would show that it is there.
+            if (done && shelf !== 'All') setShelf('Kept');
             onMessage(
               done
-                ? `Kept ${name} in this browser, under Saved.`
+                ? `Kept ${name} in this browser, under Kept.`
                 : 'This browser does not let the page store anything. Copy the link instead.',
             );
           }}
@@ -153,19 +197,24 @@ export function Library({ studio, name, onMessage, ref }: LibraryProps) {
           Keep
         </button>
       </div>
-      <div className="shelf" role="toolbar" aria-label="Artworks" onKeyDown={walk}>
+      <div ref={shelves} className="shelf" role="toolbar" aria-label="Artworks" onKeyDown={walk}>
         {own.map(({ item, composition: made }) => (
           <div key={item.id} className="kept">
             <button
               type="button"
               className="study"
               tabIndex={item.id === stop ? 0 : -1}
+              aria-pressed={item.id === opened?.id}
               onClick={() => studio.openArtwork(made)}
             >
               <Picture composition={made} width={88} height={66} zoom={1.5} />
               <span>{item.name}</span>
             </button>
-            <SavedMenu key={item.name} item={item} saved={saved} />
+            <SavedMenu
+              item={item}
+              onRename={(next) => saved.rename(item.id, next)}
+              onDelete={() => remove(item)}
+            />
           </div>
         ))}
         {studies.map((item) => (
@@ -183,7 +232,7 @@ export function Library({ studio, name, onMessage, ref }: LibraryProps) {
         ))}
         {nothing && (
           <p className="hint">
-            {shelf === 'Saved' && !text
+            {shelf === 'Kept' && !text
               ? 'Nothing kept yet. Keep stores this artwork in this browser only.'
               : 'Nothing fits. Try fewer letters or another kind.'}
           </p>

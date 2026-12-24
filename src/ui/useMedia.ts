@@ -26,3 +26,6 @@ export function useLayout(): Layout {
 
 /** Room for the library beside the artwork. */
 export const useRoom = () => useMedia('(min-width: 1240px)');
+
+/** Fingers, which need larger targets than a mouse. */
+export const useTouch = () => useMedia('(pointer: coarse)');

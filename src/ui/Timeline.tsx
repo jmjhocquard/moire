@@ -46,6 +46,7 @@ import {
 import { Choice } from './Choice';
 import { Curve } from './Curve';
 import { pathName, pathUnit } from './copy';
+import { focusLater } from './focus';
 import { Ink, usedColors } from './Inks';
 import { NumberInput } from './NumberInput';
 import type { Studio } from './useStudio';
@@ -75,6 +76,20 @@ const secondsText = (seconds: number) => `${seconds.toFixed(1)} s`;
 /** Where a key of a track that runs ahead shows in the cycle. */
 const placeOf = (track: Track, at: number) =>
   track.offset === 0 ? at : (((at - track.offset) % 1) + 1) % 1;
+
+const laneOf = (path: Path) => document.querySelector(`.lane-row[data-path="${path}"]`);
+const labelOf = (path: Path) => laneOf(path)?.querySelector('.lane-label');
+
+/** Take a key away and move on to its neighbor. A track keeps its last key. */
+function removeKey(studio: Studio, { path, keys }: Track, at: number) {
+  if (keys.length < 2) return;
+  const place = keys.findIndex((key) => key.at === at);
+  const next = keys[place + 1] ?? keys[place - 1];
+  studio.editMotion(`remove ${path} ${at}`, (current) =>
+    withTrack(current, path, (own) => ({ ...own, keys: own.keys.filter((key) => key.at !== at) })),
+  );
+  focusLater(() => laneOf(path)?.querySelector(`[data-at="${next?.at}"]`) ?? labelOf(path));
+}
 
 function eased(ease: Ease): string {
   const name = EASE_NAMES.find((key) => JSON.stringify(EASES[key]) === JSON.stringify(ease));
@@ -128,6 +143,10 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
   const works = kindOf(track.path, composition) !== null;
   const isSelected = selection?.path === track.path;
   const loops = motion.mode === 'loop';
+  /** The keys as they come along, which differs from their own times in a track with an offset. */
+  const inTime = track.keys
+    .map((key) => ({ key, place: placeOf(track, key.at) }))
+    .sort((a, b) => a.place - b.place);
 
   /** The track after the last move, since the pointer can move twice before it is drawn. */
   const latest = useRef(track);
@@ -162,14 +181,12 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
     const step = event.shiftKey ? 0.1 : 0.01;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const to = key.at + (event.key === 'ArrowLeft' ? -step : step);
-      onSelect({ path: track.path, at: shift(key.at, to) });
+      const at = shift(key.at, to);
+      onSelect({ path: track.path, at });
+      // It may have passed another key, and the buttons stay in the order of time.
+      focusLater(() => lane.current?.querySelector(`[data-at="${at}"]`));
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
-      editMotion(`remove ${track.path} ${key.at}`, (current) =>
-        withTrack(current, track.path, (own) => ({
-          ...own,
-          keys: own.keys.length > 1 ? own.keys.filter(({ at }) => at !== key.at) : own.keys,
-        })),
-      );
+      removeKey(studio, track, key.at);
       onSelect({ path: track.path, at: null });
     } else return;
     event.preventDefault();
@@ -178,6 +195,7 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
   return (
     <li
       className="lane-row"
+      data-path={track.path}
       data-selected={isSelected || undefined}
       data-idle={!works || undefined}
     >
@@ -185,7 +203,7 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
         <button
           type="button"
           className="lane-toggle"
-          aria-label={`Play ${name}`}
+          aria-label={`Animate ${name}`}
           aria-pressed={track.on}
           onClick={() =>
             editMotion(`on ${track.path}`, (current) =>
@@ -228,14 +246,15 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
           <Trace track={track} composition={composition} />
         )}
         {!track.wave &&
-          track.keys.map((key) => {
-            const place = placeOf(track, key.at);
+          inTime.map(({ key, place }, order) => {
             const chosen = isSelected && selection?.at === key.at;
             return (
               <button
                 type="button"
-                key={track.keys.indexOf(key)}
+                // biome-ignore lint/suspicious/noArrayIndexKey: a button that moved would let go of the pointer.
+                key={order}
                 className="key"
+                data-at={key.at}
                 data-hold={key.ease === 'hold' || undefined}
                 aria-pressed={chosen}
                 aria-label={`${name}, key at ${secondsText(place * motion.duration)}`}
@@ -367,7 +386,13 @@ function Detail({ studio, track, selection, onSelect, onClose }: DetailProps) {
               ...current,
               tracks: current.tracks.filter((item) => item.path !== path),
             }));
-            onClose();
+            onSelect(null);
+            const { tracks } = motion;
+            const place = tracks.findIndex((item) => item.path === path);
+            const next = tracks[place + 1] ?? tracks[place - 1];
+            focusLater(() =>
+              next ? labelOf(next.path) : document.querySelector('.timeline .add-track'),
+            );
           }}
         >
           <Trash2 aria-hidden="true" />
@@ -455,7 +480,7 @@ function Detail({ studio, track, selection, onSelect, onClose }: DetailProps) {
               />
             </Setting>
             <label className="setting">
-              <span>Then</span>
+              <span>Easing</span>
               <select
                 value={eased(key.ease)}
                 onChange={(event) => {
@@ -475,7 +500,7 @@ function Detail({ studio, track, selection, onSelect, onClose }: DetailProps) {
               className="button"
               disabled={track.keys.length < 2}
               onClick={() => {
-                change('remove key', { keys: track.keys.filter((item) => item !== key) });
+                removeKey(studio, track, key.at);
                 onSelect({ path, at: null });
               }}
             >
@@ -489,10 +514,10 @@ function Detail({ studio, track, selection, onSelect, onClose }: DetailProps) {
       ) : (
         <p className="hint">Choose a key to edit it, or add one at the playhead.</p>
       )}
-      <Setting label="Runs ahead">
+      <Setting label="Phase offset">
         <span className="reading" data-unit="%">
           <NumberInput
-            label="Runs ahead by"
+            label="Phase offset"
             value={Math.round(track.offset * 100)}
             {...PERCENT}
             onCommit={(percent) => {
@@ -528,8 +553,16 @@ function Ruler({ studio, onScrub }: { studio: Studio; onScrub(): void }) {
     onScrub();
     playhead.set(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)));
   };
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    if (!ruler.current) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0));
+    observer.observe(ruler.current);
+    return () => observer.disconnect();
+  }, []);
   // Whole seconds, or fewer marks where those would crowd.
-  const gap = [1, 2, 5, 10].find((step) => duration / step <= 12) ?? 20;
+  const most = Math.max(1, Math.min(12, width / 32));
+  const gap = [1, 2, 5, 10, 20, 30].find((step) => duration / step <= most) ?? 60;
   const marks = Array.from({ length: Math.ceil(duration / gap) }, (_, i) => i * gap);
   return (
     <div
@@ -617,6 +650,9 @@ export function MotionMenu(props: Pick<TimelineProps, 'studio' | 'onMessage' | '
     playhead.set(0);
     editWhole(`preset ${name}`, (current) => ({ ...current, motion }));
     if (motion) onPlay();
+    if (motion && composition.motion?.tracks.length) {
+      onMessage('This replaced the motion that was there. Undo brings it back.');
+    }
   };
   return (
     <Menu.Root>
@@ -633,6 +669,35 @@ export function MotionMenu(props: Pick<TimelineProps, 'studio' | 'onMessage' | '
           collisionPadding={8}
         >
           <Menu.Popup className="popup menu">
+            {(composition.motion || copied) && (
+              <>
+                <Menu.Item
+                  className="menu-item"
+                  disabled={!composition.motion?.tracks.length}
+                  onClick={() => {
+                    copied = composition.motion;
+                    onMessage('Motion copied. Open another artwork and paste it there.');
+                  }}
+                >
+                  <strong>Copy motion</strong>
+                </Menu.Item>
+                <Menu.Item
+                  className="menu-item"
+                  disabled={!copied}
+                  onClick={() => copied && use('paste', copied)}
+                >
+                  <strong>Paste motion</strong>
+                </Menu.Item>
+                <Menu.Item
+                  className="menu-item"
+                  disabled={!composition.motion}
+                  onClick={() => use('none', null)}
+                >
+                  <strong>Remove all motion</strong>
+                </Menu.Item>
+                <Menu.Separator className="menu-line" />
+              </>
+            )}
             {PRESETS.map((preset) => (
               <Menu.Item
                 key={preset.name}
@@ -649,31 +714,6 @@ export function MotionMenu(props: Pick<TimelineProps, 'studio' | 'onMessage' | '
                 <span>{preset.note}</span>
               </Menu.Item>
             ))}
-            <Menu.Separator className="menu-line" />
-            <Menu.Item
-              className="menu-item"
-              disabled={!composition.motion?.tracks.length}
-              onClick={() => {
-                copied = composition.motion;
-                onMessage('Motion copied. Open another artwork and paste it there.');
-              }}
-            >
-              <strong>Copy motion</strong>
-            </Menu.Item>
-            <Menu.Item
-              className="menu-item"
-              disabled={!copied}
-              onClick={() => copied && use('paste', copied)}
-            >
-              <strong>Paste motion</strong>
-            </Menu.Item>
-            <Menu.Item
-              className="menu-item"
-              disabled={!composition.motion}
-              onClick={() => use('none', null)}
-            >
-              <strong>Remove all motion</strong>
-            </Menu.Item>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
@@ -691,7 +731,7 @@ function AddTrack({ studio, onSelect }: Pick<TimelineProps, 'studio' | 'onSelect
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger className="tool">
+      <Popover.Trigger className="tool add-track">
         <Plus aria-hidden="true" />
         Add a setting
       </Popover.Trigger>
@@ -716,6 +756,7 @@ function AddTrack({ studio, onSelect }: Pick<TimelineProps, 'studio' | 'onSelect
                   editWhole(`add ${path}`, (current) => toggleKeys(current, [path], position));
                   onSelect({ path, at: Number(position.toFixed(4)) });
                   setOpen(false);
+                  focusLater(() => labelOf(path));
                 }}
               >
                 {pathName(path, composition)}
@@ -803,9 +844,8 @@ export function Timeline(props: TimelineProps) {
               onMessage(`A setting takes up to ${MAX_KEYS} keys.`);
               return;
             }
-            if (!near) {
-              editWhole(`add ${chosen.path}`, (now) => toggleKeys(now, [chosen.path], position));
-            }
+            if (near) onMessage('There is a key here already, and it is chosen now.');
+            else editWhole(`add ${chosen.path}`, (now) => toggleKeys(now, [chosen.path], position));
             onSelect({
               path: chosen.path,
               at: near?.at ?? localTime(chosen, Number(position.toFixed(4))),
@@ -818,34 +858,37 @@ export function Timeline(props: TimelineProps) {
         <AddTrack studio={studio} onSelect={onSelect} />
         <MotionMenu studio={studio} onMessage={onMessage} onPlay={onPlay} />
       </div>
-      {rate > FLASH_LIMIT && (
-        <p className="warning">
-          {full
-            ? `Light and dark may trade places ${rate.toFixed(0)} times a second. That can harm people with photosensitive epilepsy.`
-            : `Played at ${Math.round((FLASH_LIMIT / rate) * 100)}% speed so that it does not flash. Lengthen it, or move less.`}
-          <button type="button" className="link" onClick={() => onFull(!full)}>
-            {full ? 'Play safely' : 'Play at full speed'}
-          </button>
-        </p>
-      )}
-      {jump && (
-        <p className="warning">
-          {pathName(jump.path, composition)} jumps where{' '}
-          {jump.offset ? 'it starts over, because it runs ahead' : 'the loop starts over'}.
-          <button
-            type="button"
-            className="link"
-            onClick={() =>
-              editMotion('mode', (now) => ({
-                ...withTrack(now, jump.path, (track) => ({ ...track, offset: 0 })),
-                mode: now.mode === 'loop' ? 'pingpong' : now.mode,
-              }))
-            }
-          >
-            {motion.mode === 'loop' ? 'Go back and forth instead' : 'Do not run ahead'}
-          </button>
-        </p>
-      )}
+      {/* Always there, because only a change inside it is read out. */}
+      <div aria-live="polite">
+        {rate > FLASH_LIMIT && (
+          <p className="warning">
+            {full
+              ? `Light and dark may trade places ${rate.toFixed(0)} times a second. That can harm people with photosensitive epilepsy.`
+              : `Played at ${Math.round((FLASH_LIMIT / rate) * 100)}% speed so that it does not flash. Lengthen it, or move less.`}
+            <button type="button" className="link" onClick={() => onFull(!full)}>
+              {full ? 'Play safely' : 'Play at full speed'}
+            </button>
+          </p>
+        )}
+        {jump && (
+          <p className="warning">
+            {pathName(jump.path, composition)} jumps where{' '}
+            {jump.offset ? 'it starts over, because of its phase offset' : 'the loop starts over'}.
+            <button
+              type="button"
+              className="link"
+              onClick={() =>
+                editMotion('mode', (now) => ({
+                  ...withTrack(now, jump.path, (track) => ({ ...track, offset: 0 })),
+                  mode: now.mode === 'loop' ? 'pingpong' : now.mode,
+                }))
+              }
+            >
+              {motion.mode === 'loop' ? 'Go back and forth instead' : 'Remove the offset'}
+            </button>
+          </p>
+        )}
+      </div>
       <div className="timeline-body">
         <div className="lanes" style={{ '--tracks': motion.tracks.length } as CSSProperties}>
           <div className="lane-row ruler-row">
@@ -870,7 +913,10 @@ export function Timeline(props: TimelineProps) {
             track={chosen}
             selection={selection}
             onSelect={onSelect}
-            onClose={() => onSelect(null)}
+            onClose={() => {
+              onSelect(null);
+              focusLater(() => labelOf(chosen.path));
+            }}
           />
         )}
       </div>

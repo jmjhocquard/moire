@@ -4,6 +4,7 @@ import {
   composition,
   expect,
   expectSame,
+  field,
   open,
   picture,
   press,
@@ -38,7 +39,7 @@ test('an artwork is kept in this browser, and can be renamed and deleted', async
   await press(page, 'Keep');
   await expect(page.getByRole('status')).toContainText('Kept Sonar');
   await page.reload();
-  await page.getByLabel('Kind of artwork').selectOption('Saved');
+  await page.getByLabel('Kind of artwork').selectOption('Kept');
   await expect(page.locator('.study')).toHaveCount(1);
   await press(page, 'Rename or delete Sonar');
   await page.getByLabel('Name', { exact: true }).fill('Deep water');
@@ -154,4 +155,88 @@ test('full screen leaves only the artwork, and Escape brings the controls back',
   await expect(slider(page, 'Form height')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(slider(page, 'Form height')).toBeAttached();
+});
+
+test('a kept artwork keeps its name, and deleting it can be undone', async ({ page }) => {
+  await open(page, 'sonar');
+  await type(page, 'Form height value', '35');
+  await press(page, 'Keep');
+  const name = page.getByLabel('Name', { exact: true });
+  // Escape leaves the name alone.
+  await press(page, 'Rename or delete Sonar');
+  await name.fill('Never mind');
+  await page.keyboard.press('Escape');
+  await expect(name).toHaveCount(0);
+  await press(page, 'Rename or delete Sonar');
+  await expect(name).toHaveValue('Sonar');
+  await name.fill('Deep water');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Rename or delete Deep water' })).toBeFocused();
+
+  await press(page, 'Parallax');
+  await press(page, 'Deep water');
+  await expect(page.getByRole('heading', { name: 'Deep water' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Deep water', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // The bin deletes although a name was being typed, and focus goes on to the next artwork.
+  await press(page, 'Rename or delete Deep water');
+  await name.fill('Second');
+  await page.getByRole('button', { name: /^Delete / }).click();
+  await expect(page.getByRole('status')).toContainText('Deleted');
+  await expect(page.locator('.kept')).toHaveCount(0);
+  await expect(page.locator('.study').first()).toBeFocused();
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.kept')).toHaveCount(1);
+});
+
+test('keeping under another kind shows where it went', async ({ page }) => {
+  await open(page, 'sonar');
+  await page.getByLabel('Kind of artwork').selectOption('Circles');
+  await press(page, 'Keep');
+  await expect(page.getByLabel('Kind of artwork')).toHaveValue('Kept');
+  await expect(page.locator('.kept')).toHaveCount(1);
+});
+
+test('focus stays with a setting that is typed or put back', async ({ page }) => {
+  await open(page);
+  await type(page, 'Form height value', '35');
+  await expect(field(page, 'Form height value')).toBeFocused();
+  await page.getByRole('button', { name: /^Put Form height back/ }).press('Enter');
+  await expect(slider(page, 'Form height')).toBeFocused();
+});
+
+test('at 400% zoom the artwork and every control can be reached', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await open(page);
+  const box = await artwork(page).boundingBox();
+  expect(box?.height).toBeGreaterThan(100);
+  await expect(page.getByRole('button', { name: 'Play' })).toBeInViewport({ ratio: 1 });
+  await page.getByRole('tab', { name: 'Form' }).click();
+  await slider(page, 'Form height').scrollIntoViewIfNeeded();
+  await expect(slider(page, 'Form height')).toBeInViewport();
+  await press(page, 'Help');
+  const word = await page.locator('.dialog .switch-word').boundingBox();
+  const thumb = await page.locator('.dialog .switch-thumb').boundingBox();
+  if (!word || !thumb) throw new Error('No switch');
+  expect(thumb.x - (word.x + word.width)).toBeLessThan(40);
+});
+
+test('controls can be seen in colors the reader chose', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await open(page, 'origami');
+  const replaced = await page.evaluate(() => matchMedia('(forced-colors: active)').matches);
+  test.skip(!replaced, 'This engine has no such mode.');
+  const paint = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+  const canvas = await paint('body');
+  for (const part of ['.thumb', '.fill', '.track', '.glyph', '.switch-thumb', '.palette span']) {
+    expect(await paint(part), part).not.toBe(canvas);
+  }
+  expect(await paint('.option[data-checked]')).not.toBe(await paint('.option:not([data-checked])'));
 });

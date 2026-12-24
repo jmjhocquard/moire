@@ -97,11 +97,11 @@ test('keys can be dragged, typed, eased, removed and cleared', async ({ page }) 
   await expect(page.getByRole('region', { name: 'Form depth, motion' })).toBeVisible();
   await type(page, 'Key value', '25');
   await type(page, 'Key time', '15.4');
-  await page.getByLabel('Then').selectOption('Hold');
+  await page.getByLabel('Easing').selectOption('Hold');
   const typed = (await motionOf(page)).tracks[0]?.keys.find(({ value }) => value === 25);
   expect(typed?.at).toBeCloseTo(0.2, 2);
   expect(typed?.ease).toBe('hold');
-  await page.getByLabel('Then').selectOption('Ease in');
+  await page.getByLabel('Easing').selectOption('Ease in');
   await expect(page.locator('.curve')).toBeVisible();
 
   await press(page, 'Delete this key');
@@ -128,16 +128,24 @@ test('curves can be bent with the pointer and the keyboard', async ({ page }) =>
   await type(page, 'Start of the curve, time', '0.7');
   const after = await easeOf();
   expect(after).not.toEqual(before);
-  await expect(page.getByLabel('Then')).toHaveValue('Custom');
+  await expect(page.getByLabel('Easing')).toHaveValue('Custom');
   const handle = page.locator('.curve circle').first();
   await handle.scrollIntoViewIfNeeded();
-  const box = await handle.boundingBox();
-  if (!box) throw new Error('No handle');
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const middle = async () => {
+    const box = await handle.boundingBox();
+    if (!box) throw new Error('No handle');
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const from = await middle();
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(box.x + 30, box.y - 20, { steps: 4 });
+  await page.mouse.move(from.x - 20, from.y - 15, { steps: 4 });
   await page.mouse.up();
   expect(await easeOf()).not.toEqual(after);
+  // The handle stays under the pointer in both directions, whatever the shape of its box.
+  const to = await middle();
+  expect(Math.abs(to.x - (from.x - 20))).toBeLessThan(2);
+  expect(Math.abs(to.y - (from.y - 15))).toBeLessThan(2);
 });
 
 test('a setting can swing in a wave instead, run ahead and be left out', async ({ page }) => {
@@ -146,7 +154,7 @@ test('a setting can swing in a wave instead, run ahead and be left out', async (
   await pick(page, 'Wave shape', 'Triangle');
   await type(page, 'Plate B angle, to', '12');
   await type(page, 'Times a cycle', '2');
-  await type(page, 'Runs ahead by', '25');
+  await type(page, 'Phase offset', '25');
   expect((await motionOf(page)).tracks[0]).toMatchObject({
     offset: 0.25,
     wave: { shape: 'triangle', low: -7, high: 12, cycles: 2 },
@@ -160,7 +168,7 @@ test('a setting can swing in a wave instead, run ahead and be left out', async (
   expect((await motionOf(page)).tracks[0]?.wave).toMatchObject({ low: -7, high: 12 });
 
   // A track that is left out holds still.
-  await press(page, 'Play Plate B angle');
+  await press(page, 'Animate Plate B angle');
   expect((await motionOf(page)).tracks[0]?.on).toBe(false);
 });
 
@@ -394,4 +402,89 @@ test('a change on the way back leaves the direction alone', async ({ page }) => 
   await slider(page, 'Finish grain').press('ArrowRight');
   await page.waitForTimeout(250);
   expect(await at(page)).toBeLessThan(before);
+});
+
+test('focus goes on to what is left when a key or a track is taken away', async ({ page }) => {
+  await open(page, 'sonar');
+  await press(page, 'Timeline');
+  await press(page, 'Add a setting');
+  await press(page, 'Form height');
+  const label = page.locator('.lane-label').first();
+  await expect(label).toBeFocused();
+  const lane = page.locator('.lane').first();
+  for (const place of [0.4, 0.8]) {
+    // It is narrower while the details of a key are open.
+    const width = (await lane.boundingBox())?.width ?? 0;
+    await lane.dblclick({ position: { x: place * width, y: 6 } });
+  }
+  const keys = page.locator('.key');
+  await expect(keys).toHaveCount(3);
+  await keys.last().focus();
+  await page.keyboard.press('Delete');
+  await expect(keys).toHaveCount(2);
+  await expect(keys.last()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await press(page, 'Delete this key');
+  await expect(keys).toHaveCount(1);
+  await expect(keys.first()).toBeFocused();
+  await press(page, 'Close');
+  await expect(label).toBeFocused();
+  await label.click();
+  await press(page, 'Remove the motion of Form height');
+  await expect(page.getByRole('button', { name: 'Add a setting' })).toBeFocused();
+});
+
+test('a change at the playhead chooses the key it makes', async ({ page }) => {
+  await open(page, 'origami');
+  await page.locator('.key').first().click();
+  await page.getByRole('slider', { name: 'Playhead' }).press('PageUp');
+  await type(page, 'Form depth value', '33');
+  await expect(page.locator('.key[aria-pressed=true]')).toHaveCount(1);
+  await expect(page.getByRole('textbox', { name: 'Key value' })).toHaveValue('33');
+});
+
+test('a file that is being made shows how far it is after its panel closes', async ({ page }) => {
+  await open(page, 'free-fall');
+  await press(page, 'Save');
+  await pick(page, 'What to save', 'Animation');
+  await pick(page, 'Format', 'GIF');
+  const make = page.getByRole('button', { name: 'Save GIF' });
+  await make.focus();
+  await page.keyboard.press('Enter');
+  // The same button now cancels, and keeps its focus.
+  await expect(page.getByRole('button', { name: /^Cancel, / })).toBeFocused();
+  await expect(page.getByRole('status')).toContainText('Saving.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Saving \d+%$/ }).click();
+  await page.getByRole('button', { name: /^Cancel, / }).click();
+  await expect(page.getByRole('status')).toContainText('Canceled.');
+});
+
+test('the artwork stays whole around an open menu', async ({ page }) => {
+  await open(page, 'origami');
+  await press(page, 'Presets');
+  await expect(page.getByRole('menu')).toBeVisible();
+  const box = await page.getByRole('menu').boundingBox();
+  if (!box) throw new Error('No menu');
+  // Chromium drew the first frame well and left the artwork out of later ones.
+  for (let i = 0; i < 3; i++) {
+    const file = (await page.screenshot()).toString('base64');
+    const colors = await page.evaluate(
+      async ({ file, x, y }) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${file}`;
+        await image.decode();
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) throw new Error('No canvas');
+        context.canvas.width = 100;
+        context.canvas.height = 100;
+        context.drawImage(image, -x, -y);
+        const { data } = context.getImageData(0, 0, 100, 100);
+        return new Set(new Uint32Array(data.buffer)).size;
+      },
+      { file, x: box.x + 50, y: box.y - 150 },
+    );
+    expect(colors).toBeGreaterThan(1);
+    await page.waitForTimeout(250);
+  }
 });

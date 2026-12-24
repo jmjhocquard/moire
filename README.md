@@ -98,7 +98,7 @@ The eleventh form, Flat, leaves the sheet as it is, so that plates only meet eac
   it. A whole motion can be copied to another artwork.
 - **Waves** instead of keys: sine, triangle, saw, pulse or wander, with low and high values and a number
   of cycles.
-- **Time:** length, speed, direction, loop, ping-pong or once, and tracks that run ahead of the others.
+- **Time:** length, speed, direction, loop, ping-pong or once, and a phase offset for each track.
 - **Presets** that suit any artwork: Drift, Travel, Breathe, Zoom, Orbit, Tilt, Bloom and Recolor. Each
   is made as long as it has to be to stay calm.
 - **Help with loops.** Moiré tells you which track jumps where it starts over.
@@ -174,7 +174,8 @@ pattern on each form twice, with the shader and with the SVG tracer, and compare
 
 Those tests simulate touch, small screens and reduced motion. **No physical phone or tablet, no Safari on
 a Mac or iPhone, and no screen reader has been used to test this version.** The names, roles and focus order
-that screen readers rely on are checked by the tests and with axe.
+that screen readers rely on are checked by the tests and with axe. High contrast colors are simulated
+too.
 
 WebGL 2 draws the screen. Without it, Moiré traces each picture instead, which is much slower and leaves
 out grain and transparent backgrounds. Videos need WebCodecs.

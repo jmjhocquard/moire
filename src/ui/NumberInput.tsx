@@ -27,7 +27,12 @@ export function NumberInput({ label, onCommit, ...range }: NumberInputProps) {
         className="number"
         aria-label={label}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key !== 'Enter') return;
+          const input = event.currentTarget;
+          // Leaving the field is what makes a number count. On a touch screen that also puts the
+          // keyboard away, and elsewhere focus belongs where it was.
+          input.blur();
+          if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
         }}
       />
     </NumberField.Root>

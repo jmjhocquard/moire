@@ -103,8 +103,8 @@ const OTHER_LABELS: Record<FormKey, [label: string, unit?: string]> = {
   size: ['Size'],
   turn: ['Direction', '°'],
   detail: ['Detail'],
-  x: ['Across'],
-  y: ['Down'],
+  x: ['Position x'],
+  y: ['Position y'],
 };
 
 export const formField = (kind: FormKind, key: FormKey): Field<FormKey> => {
@@ -128,8 +128,8 @@ const PLATE_LABELS: Record<PlateKey, [label: string, unit?: string]> = {
   depth: ['Depth', '%'],
   grade: ['Gradient', '%'],
   phase: ['Phase', '%'],
-  x: ['Across'],
-  y: ['Down'],
+  x: ['Position x'],
+  y: ['Position y'],
 };
 
 const PATTERN_LABELS: Partial<Record<Pattern, Labels<PlateKey>>> = {
@@ -167,7 +167,7 @@ export const FINISH_FIELDS: Field<FinishKey>[] = [
 
 /** A setting by its path in the timeline, for example "Plate B ink 2". */
 export function pathName(path: string, composition: Composition): string {
-  if (path === 'moment') return 'Movement';
+  if (path === 'moment') return 'Moment of the form';
   if (path === 'ground') return 'Background';
   const [group = '', key = '', index] = path.split('.');
   const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -194,8 +194,9 @@ export function pathUnit(path: string, composition: Composition): string {
   );
 }
 
-export const titleOf = (study: Study | null, { seed }: Composition) =>
-  study ? study.name : `No. ${seed}`;
+/** `own` is the name someone gave the artwork when they kept it. */
+export const titleOf = (study: Study | null, own: string | undefined, { seed }: Composition) =>
+  study?.name ?? own ?? `No. ${seed}`;
 
 /** A study's own note only fits while the study is untouched. */
 export function noteOf(study: Study | null, composition: Composition, isEdited: boolean): string {

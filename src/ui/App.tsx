@@ -42,12 +42,13 @@ import { Library } from './Library';
 import { createPlayhead } from './playhead';
 import { type SaveActions, SavePanel } from './SavePanel';
 import { type Shortcut, ShortcutHelp, useShortcuts } from './Shortcuts';
+import { ownOf, useSaved } from './saved';
 import { ColorSection, FinishSection, FormSection, PlateColor, PlateSection } from './sections';
 import type { Stage } from './stage';
 import { Clock, type Selection, Timeline } from './Timeline';
 import { Title, type TitleHandle } from './Title';
 import { themeOf } from './theme';
-import { useLayout, useReducedMotion, useRoom } from './useMedia';
+import { useLayout, useReducedMotion, useRoom, useTouch } from './useMedia';
 import { addressOf, useStudio } from './useStudio';
 
 const SOURCE = 'https://github.com/jmjhocquard/moire';
@@ -93,6 +94,7 @@ export function App() {
   const calm = useReducedMotion();
   const layout = useLayout();
   const roomy = useRoom();
+  const touch = useTouch();
   /** Play a motion at its own speed although it flashes. Asked for each artwork. */
   const [full, setFull] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -103,7 +105,13 @@ export function App() {
   const [wanted, setWanted] = useState<Target>('form');
   const [tab, setTab] = useState('studies');
   const [bare, setBare] = useState(false);
-  const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState<{ text: string; undo?: (() => void) | undefined }>({
+    text: '',
+  });
+  const setMessage = useCallback(
+    (text: string, undoIt?: () => void) => setNotice({ text, undo: undoIt }),
+    [],
+  );
   const [progress, setProgress] = useState<number | null>(null);
   const [tracing, setTracing] = useState(false);
   const title = useRef<TitleHandle>(null);
@@ -112,7 +120,9 @@ export function App() {
   const app = useRef<HTMLDivElement>(null);
   const unhide = useRef<HTMLButtonElement>(null);
 
-  const name = titleOf(study, composition);
+  const { list } = useSaved();
+  const own = useMemo(() => ownOf(list, base), [list, base]);
+  const name = titleOf(study, own?.name, composition);
   const theme = useMemo(() => themeOf(composition), [composition]);
   const printed = PLATE_IDS.filter((id) => composition[id].on);
   const animated = isAnimated(composition);
@@ -134,10 +144,11 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (!message) return;
-    const timer = setTimeout(() => setMessage(''), 6000);
+    if (!notice.text) return;
+    // Longer where there is something to press.
+    const timer = setTimeout(() => setNotice({ text: '' }), notice.undo ? 20_000 : 6000);
     return () => clearTimeout(timer);
-  }, [message]);
+  }, [notice]);
 
   // A new picture starts still.
   const seen = useRef(jumps);
@@ -147,6 +158,18 @@ export function App() {
     setPlaying(false);
     setFull(false);
   }, [jumps]);
+
+  // A change at the playhead can make a new key, which is then the one to go on with.
+  const before = useRef(composition);
+  useEffect(() => {
+    const [old, now] = [before.current, composition].map(
+      (item) => selection && trackOf(item, selection.path)?.keys,
+    );
+    before.current = composition;
+    if (!selection || !old || !now || now.length !== old.length + 1) return;
+    const made = now.find((key) => !old.some(({ at }) => at === key.at));
+    if (made) setSelection({ path: selection.path, at: made.at });
+  }, [composition, selection]);
 
   // A new artwork also has its form ready to be dragged, or else the plate that the panel shows.
   const opened = useRef(base);
@@ -377,6 +400,8 @@ export function App() {
     cancel: () => job.current?.abort(),
   };
 
+  /** Files are made on after the panel is closed, so its button tells how far they are. */
+  const saving = progress === null ? 'Save' : `Saving ${Math.round(progress * 100)}%`;
   const actions = (
     <div className="actions">
       <button type="button" className="action" onClick={() => studio.vary(newSeed())}>
@@ -391,7 +416,7 @@ export function App() {
         <Popover.Root>
           <Popover.Trigger className="action solid">
             <Download aria-hidden="true" />
-            Save
+            {saving}
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Positioner
@@ -419,9 +444,19 @@ export function App() {
     <div className="brand">
       <Name className="brand-name">Moiré</Name>
       {layout === 'tabs' && (
-        <a className="source" href={SOURCE}>
-          Source code
-        </a>
+        <>
+          <button type="button" className="source" onClick={enter}>
+            Full screen
+          </button>
+          {touch && (
+            <button type="button" className="source" onClick={() => setHelps(true)}>
+              Help
+            </button>
+          )}
+          <a className="source" href={SOURCE}>
+            Source code
+          </a>
+        </>
       )}
     </div>
   );
@@ -444,26 +479,29 @@ export function App() {
             <EyeOff aria-hidden="true" />
           </IconButton>
           {layout !== 'tabs' && (
-            <>
-              <IconButton label="Full screen" onClick={enter}>
-                <Maximize aria-hidden="true" />
-              </IconButton>
-              <IconButton label="Help" onClick={() => setHelps(true)}>
-                <CircleHelp aria-hidden="true" />
-              </IconButton>
-            </>
+            <IconButton label="Full screen" onClick={enter}>
+              <Maximize aria-hidden="true" />
+            </IconButton>
+          )}
+          {/* With a mouse the buttons are small enough for it. On phones it is in the library. */}
+          {(layout !== 'tabs' || !touch) && (
+            <IconButton label="Help" onClick={() => setHelps(true)}>
+              <CircleHelp aria-hidden="true" />
+            </IconButton>
           )}
         </div>
       </div>
       <Title key={name} ref={title} name={name} composition={composition} />
       <p className="note">
-        {isEdited && study && <span className="edited">Edited. </span>}
+        {isEdited && (study || own) && <span className="edited">Edited. </span>}
         {noteOf(study, composition, isEdited)}
       </p>
     </header>
   );
 
-  const shelf = <Library ref={library} studio={studio} name={name} onMessage={setMessage} />;
+  const shelf = (
+    <Library ref={library} studio={studio} name={name} own={own} onMessage={setMessage} />
+  );
 
   const timeline = (
     <Timeline
@@ -543,7 +581,21 @@ export function App() {
             onEnd={hold}
           />
           <p className="status" role="status">
-            {message || (tracing && 'Tracing the SVG…')}
+            {notice.text ||
+              (tracing && 'Tracing the SVG…') ||
+              (progress !== null && 'Saving. You can go on meanwhile.')}
+            {notice.undo && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  notice.undo?.();
+                  setNotice({ text: '' });
+                }}
+              >
+                Undo
+              </button>
+            )}
           </p>
           {isBrandHidden && (
             <div className="overlay">
@@ -649,7 +701,7 @@ export function App() {
               </Tabs.Tab>
               <Tabs.Tab value="save" className="tab">
                 <Download aria-hidden="true" />
-                Save
+                {saving}
               </Tabs.Tab>
             </Tabs.List>
           </Tabs.Root>

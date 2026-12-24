@@ -70,7 +70,7 @@ export function Glyph({ name }: { name: FormKind | Pattern }) {
   return (
     <span
       className="glyph"
-      style={{ '--mask': mask || 'linear-gradient(transparent)' } as CSSProperties}
+      style={{ '--mask': mask || 'linear-gradient(#0002, #0002)' } as CSSProperties}
     />
   );
 }
