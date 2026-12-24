@@ -1,0 +1,191 @@
+import {
+  BLENDS,
+  type Composition,
+  FORMS,
+  type FormKind,
+  PATTERNS,
+  type Plate,
+  type PlateId,
+} from './composition';
+import { createRandom } from './random';
+
+export const MAX_BODIES = 5;
+export const SINES = 12;
+
+/** A plate with plate B's relative values worked out. */
+export interface ScenePlate {
+  id: PlateId;
+  /** Index into PATTERNS. */
+  pattern: number;
+  pitch: number;
+  cos: number;
+  sin: number;
+  weight: number;
+  follow: number;
+  swell: number;
+  x: number;
+  y: number;
+  inks: string[];
+  /** Index into BLENDS. */
+  blend: number;
+  /** Number of rays, or arms of a spiral. */
+  arms: number;
+}
+
+/**
+ * Everything needed to draw a composition, as plain numbers. The shader receives these as uniforms
+ * and `field.ts` does the same arithmetic in TypeScript, so both draw the same artwork.
+ */
+export interface Scene {
+  ground: string;
+  /** Index into FORMS. */
+  form: number;
+  amount: number;
+  size: number;
+  detail: number;
+  cos: number;
+  sin: number;
+  x: number;
+  y: number;
+  /** Radians. */
+  time: number;
+  /** x, y, radius or sign, for lenses, folds, whirls, sources and wells. */
+  bodies: Float32Array;
+  bodyCount: number;
+  /** Wave vector x and y, phase, and share, for silk. */
+  sines: Float32Array;
+  plates: ScenePlate[];
+}
+
+const TURN = Math.PI * 2;
+
+/** How far apart rays may crowd before the center is left open, in units. */
+export const HUB_PITCH = 1.5;
+
+/** Whether a sphere would stay clear of the ones already placed. */
+function isClear(bodies: Float32Array, placed: number, x: number, y: number, radius: number) {
+  for (let i = 0; i < placed; i++) {
+    const [bx = 0, by = 0, br = 0] = bodies.subarray(i * 3, i * 3 + 3);
+    if (Math.hypot(x - bx, y - by) <= br + radius + 12) return false;
+  }
+  return true;
+}
+
+function placeBodies(composition: Composition, bodies: Float32Array, time: number): number {
+  const { form, seed } = composition;
+  const count = Math.min(MAX_BODIES, Math.max(1, Math.round(form.detail)));
+  const random = createRandom(seed);
+  const set = (i: number, x: number, y: number, z: number) => bodies.set([x, y, z], i * 3);
+
+  if (form.kind === 'fold') {
+    // Creases share the sheet unevenly and sway in turn.
+    const gap = 1200 / count;
+    for (let i = 0; i < count; i++) {
+      const uneven = count === 1 ? 0 : (random.next() - 0.5) * 0.4;
+      const sway = Math.sin(time + i * 1.7) - Math.sin(i * 1.7);
+      set(i, (i - (count - 1) / 2 + uneven + sway * 0.12) * gap, 0, 1);
+    }
+    return count;
+  }
+
+  if (form.kind === 'lens') {
+    // Later spheres are smaller and never overlap earlier ones.
+    set(0, form.x, form.y, form.size);
+    let placed = 1;
+    for (let i = 1; i < count; i++) {
+      let radius = form.size * (0.35 + random.next() * 0.45);
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const x = (random.next() - 0.5) * 1300;
+        const y = (random.next() - 0.5) * 1300;
+        if (attempt % 12 === 11) radius *= 0.75;
+        if (!isClear(bodies, placed, x, y, radius)) continue;
+        set(placed++, x, y, radius);
+        break;
+      }
+    }
+    for (let i = 0; i < placed; i++) {
+      // Breathe rather than travel, and only inwards, so spheres never collide.
+      bodies[i * 3 + 2] = (bodies[i * 3 + 2] ?? 0) * (1 - 0.09 * (1 - Math.cos(time)));
+    }
+    return placed;
+  }
+
+  set(0, form.x, form.y, 1);
+  for (let i = 1; i < count; i++) {
+    const angle = random.next() * TURN;
+    const reach = 260 + random.next() * 260;
+    const sign = form.kind === 'twist' && i % 2 === 1 ? -1 : 1;
+    set(i, form.x + Math.cos(angle) * reach, form.y + Math.sin(angle) * reach, sign);
+  }
+  return count;
+}
+
+function placeSines(seed: number, sines: Float32Array, time: number): void {
+  const random = createRandom(seed ^ 0x51b5);
+  for (let i = 0; i < SINES; i++) {
+    const angle = random.next() * TURN;
+    // Each group of three goes from a broad swell to a finer one.
+    const frequency = (0.55 + (i % 3) * 0.42) * (0.85 + random.next() * 0.3);
+    const rate = random.next() < 0.5 ? -1 : 1;
+    const phase = (random.next() * TURN + rate * time) % TURN;
+    const share = [0.56, 0.29, 0.15][i % 3] ?? 0;
+    sines.set([Math.cos(angle) * frequency, Math.sin(angle) * frequency, phase, share], i * 4);
+  }
+}
+
+function resolvePlate(id: PlateId, plate: Plate, a: Plate, slide: number): ScenePlate {
+  const pitch = id === 'a' ? plate.pitch : (a.pitch * plate.pitch) / 100;
+  const degrees = id === 'a' ? plate.angle : a.angle + plate.angle;
+  const angle = (degrees * Math.PI) / 180;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return {
+    id,
+    pattern: PATTERNS.indexOf(plate.pattern),
+    pitch,
+    cos,
+    sin,
+    weight: plate.weight / 100,
+    follow: plate.follow / 100,
+    swell: plate.swell / 100,
+    x: plate.x - sin * slide * pitch,
+    y: plate.y + cos * slide * pitch,
+    inks: plate.inks,
+    blend: BLENDS.indexOf(plate.blend),
+    arms: plate.pattern === 'rays' ? Math.max(6, Math.round(2400 / pitch)) : 3,
+  };
+}
+
+const INDEX = Object.fromEntries(FORMS.map((kind, i) => [kind, i])) as Record<FormKind, number>;
+
+export function buildScene(composition: Composition): Scene {
+  const { form, a, b, moment } = composition;
+  const time = (moment % 1000) * TURN;
+  const angle = (form.turn * Math.PI) / 180;
+  const bodies = new Float32Array(MAX_BODIES * 3);
+  const sines = new Float32Array(SINES * 4);
+  const bodyCount = placeBodies(composition, bodies, time);
+  if (form.kind === 'silk') placeSines(composition.seed, sines, time);
+  // Nothing bends without a form, so plate B slides across plate A instead.
+  const slide = form.kind === 'flat' ? moment % 1 : 0;
+
+  const plates: ScenePlate[] = [];
+  if (a.on) plates.push(resolvePlate('a', a, a, 0));
+  if (b.on) plates.push(resolvePlate('b', b, a, slide));
+  return {
+    ground: composition.ground,
+    form: INDEX[form.kind],
+    amount: form.amount / 100,
+    size: form.size,
+    detail: form.detail / 100,
+    cos: Math.cos(angle),
+    sin: Math.sin(angle),
+    x: form.x,
+    y: form.y,
+    time,
+    bodies,
+    bodyCount,
+    sines,
+    plates,
+  };
+}
