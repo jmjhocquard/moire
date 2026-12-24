@@ -97,7 +97,7 @@ export function App() {
   const [full, setFull] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [showsLibrary, setShowsLibrary] = useState<boolean | null>(null);
-  const [showsTimeline, setShowsTimeline] = useState(false);
+  const [showsTimeline, setShowsTimeline] = useState(composition.motion !== null);
   const [helps, setHelps] = useState(false);
   const [plate, setPlate] = useState<PlateId>('a');
   const [wanted, setWanted] = useState<Target>('form');

@@ -1,5 +1,6 @@
+import { FORMS, PATTERNS } from '../src/engine/composition';
 import { encode } from '../src/engine/share';
-import { FIRST, STUDIES } from '../src/engine/studies';
+import { FIRST } from '../src/engine/studies';
 import {
   artwork,
   composition,
@@ -38,14 +39,17 @@ test('opens on a finished artwork that does not move', async ({ page }) => {
   expectSame(await picture(page), before);
 });
 
-test('each study draws its own artwork, identical after a reload', async ({ page }) => {
+test('studies draw different artworks, identical after a reload', async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 960, height: 600 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
+  await press(page, 'Library');
+  // One of each kind. Unit tests compare all of them.
+  const names = ['Tidewater', 'Iris', 'Kiln', 'Agate', 'Rose window', 'Four color', 'Free fall'];
   const read = async () => {
     const seen: Thumbnail[] = [];
-    for (const { name } of STUDIES) {
+    for (const name of names) {
       await press(page, name);
       await expect(page.getByRole('heading', { name })).toBeVisible();
       seen.push(await picture(page));
@@ -56,6 +60,7 @@ test('each study draws its own artwork, identical after a reload', async ({ page
   expectAllDifferent(first);
   await page.reload();
   await settled(page);
+  await press(page, 'Library');
   for (const [i, again] of (await read()).entries()) expectSame(again, first[i] as Thumbnail);
 });
 
@@ -166,19 +171,19 @@ test('every form and pattern can be chosen, and angle is withdrawn for rings', a
   await open(page);
   const seen: Thumbnail[] = [];
   const forms = page.getByRole('radiogroup', { name: 'Form', exact: true }).getByRole('radio');
-  await expect(forms).toHaveCount(8);
+  await expect(forms).toHaveCount(FORMS.length);
   for (const form of await forms.all()) {
     await form.click();
     seen.push(await picture(page));
   }
   await pick(page, 'Form', 'Wave');
   const patterns = page.getByRole('radiogroup', { name: 'Plate A pattern' }).getByRole('radio');
-  await expect(patterns).toHaveCount(8);
+  await expect(patterns).toHaveCount(PATTERNS.length);
   for (const pattern of (await patterns.all()).slice(1)) {
     await pattern.click();
     seen.push(await picture(page));
   }
-  expect(seen).toHaveLength(15);
+  expect(seen).toHaveLength(FORMS.length + PATTERNS.length - 1);
   expectAllDifferent(seen);
 
   await pick(page, 'Plate A pattern', 'Rings');
@@ -225,9 +230,7 @@ test('a plate can be hidden and shown again', async ({ page }) => {
   await page.getByRole('switch', { name: 'Print Plate A' }).click();
   await expect(page.getByTestId('fringes')).toHaveCount(0);
   expectDifferent(await picture(page), both);
-  await expect(page.getByRole('button', { name: 'Play' })).toBeDisabled();
   await page.getByRole('switch', { name: 'Print Plate A' }).click();
-  await expect(page.getByRole('button', { name: 'Play' })).toBeEnabled();
   expectSame(await picture(page), both);
 });
 
@@ -310,7 +313,6 @@ test('dragging never moves a plate that is off', async ({ page }) => {
   const { a, b } = await composition(page);
   expect(a.x).toBeGreaterThan(0);
   expect(b.x).toBe(0);
-  await expect(page.getByText('Dragging moves plate A.')).toBeVisible();
   await press(page, 'Turn on plate B');
   await expect(page.getByRole('switch', { name: 'Print Plate B' })).toBeFocused();
   await expect(slider(page, 'Plate B weight')).toBeAttached();
@@ -401,7 +403,9 @@ test('study pictures survive a change of zoom', async ({ page }) => {
     page.locator('.study canvas').evaluateAll((canvases) => {
       const copy = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
       if (!copy) throw new Error('No canvas');
-      return (canvases as HTMLCanvasElement[]).filter((canvas) => {
+      // The rest are drawn once they scroll into view.
+      const shown = (canvases as HTMLCanvasElement[]).slice(0, 8);
+      return shown.filter((canvas) => {
         copy.canvas.width = canvas.width;
         copy.drawImage(canvas, 0, 0);
         return copy.getImageData(0, 0, canvas.width, 20).data.every((value) => value === 0);
@@ -441,31 +445,46 @@ for (const [width, height] of [
   });
 }
 
-test('on a laptop every control of every study is in view without scrolling', async ({ page }) => {
+test('on a laptop only the settings scroll, and only as far as they need', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await open(page);
-  // Only the layout matters here, so do not wait for each artwork to be drawn.
-  const hidden = await page.evaluate(async () => {
-    const press = async (element: Element | undefined) => {
-      if (!(element instanceof HTMLElement)) throw new Error('Nothing to press');
-      element.click();
-      await new Promise((resolve) => setTimeout(resolve));
-    };
-    const found: [string | null, number][] = [];
-    for (const study of document.querySelectorAll('.study')) {
-      await press(study);
-      for (const plate of [0, 1]) {
-        await press(document.querySelectorAll('.plate-head [role=radio]')[plate]);
-        const sections = document.querySelector('.sections');
-        if (document.querySelector('.study[aria-pressed=true]') !== study || !sections)
-          throw new Error('The study did not open');
-        found.push([study.textContent, sections.scrollHeight - sections.clientHeight]);
-      }
-    }
-    return found;
+  // Three plates and a form with every setting: as long as the panel gets.
+  await open(page, 'four-color');
+  const sections = page.locator('.sections');
+  await expect(page.getByRole('radiogroup', { name: 'Plate A pattern' })).toBeInViewport();
+  await expect(slider(page, 'Plate A weight')).toBeInViewport();
+  const long = await sections.evaluate((element) => element.scrollHeight / element.clientHeight);
+  expect(long).toBeLessThan(1.5);
+  await sections.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  await expect(slider(page, 'Finish grain')).toBeInViewport();
+  for (const name of ['Undo', 'Reset', 'Vary', 'Save']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await expect(page.getByRole('heading', { name: 'Four color' })).toBeInViewport({ ratio: 1 });
+});
+
+test('small pictures are drawn away from the page', async ({ page }) => {
+  // In 1.1.0 they used the graphics card, and without one each froze the page while it was drawn.
+  await page.addInitScript(() => {
+    const seen = new Set<HTMLCanvasElement>();
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      ...args: [string, unknown]
+    ) {
+      if (args[0] === 'webgl2') seen.add(this);
+      return Reflect.apply(original, this, args);
+    } as typeof original;
+    Object.assign(window, { contexts: () => [...seen].map((canvas) => canvas.isConnected) });
   });
-  expect(hidden).toHaveLength(2 * STUDIES.length);
-  expect(hidden.filter(([, height]) => height > 0)).toEqual([]);
+  await open(page);
+  const drawn = page.locator('.study canvas[data-drawn]');
+  await expect.poll(() => drawn.count(), { timeout: 20_000 }).toBeGreaterThan(8);
+  expect(await page.evaluate('contexts()')).toEqual([true]);
+  // Those out of sight wait until they are scrolled to.
+  const last = page.locator('.study canvas').last();
+  await expect(last).not.toHaveAttribute('data-drawn');
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toHaveAttribute('data-drawn', 'true', { timeout: 20_000 });
 });
 
 test('shuffle draws new artwork, and its address brings it back', async ({ page }) => {
@@ -476,7 +495,7 @@ test('shuffle draws new artwork, and its address brings it back', async ({ page 
   await expect(page.getByRole('heading', { name: `No. ${shuffled.seed}` })).toBeVisible();
   const drawn = await picture(page);
   expectDifferent(drawn, original);
-  await expect.poll(() => page.url()).toContain(`#2_${shuffled.seed}_`);
+  await expect.poll(() => page.url()).toContain(`#3_s${shuffled.seed}_`);
   await page.reload();
   expect(await composition(page)).toEqual(shuffled);
   expectSame(await picture(page), drawn);

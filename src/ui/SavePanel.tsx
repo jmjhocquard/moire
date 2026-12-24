@@ -81,7 +81,16 @@ function useKept<T>(name: string, start: T): [T, (value: T) => void] {
   ];
 }
 
-const CANNOT_CLEAR = !document.createElement('canvas').getContext('webgl2');
+let clears: boolean | undefined;
+/** Only the shader can leave the background out. Asked once, when the panel first opens. */
+function canClear(): boolean {
+  if (clears === undefined) {
+    const context = document.createElement('canvas').getContext('webgl2');
+    clears = context !== null;
+    context?.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+  return clears;
+}
 
 interface PanelProps {
   studio: Studio;
@@ -121,7 +130,7 @@ function StillPanel({ studio, save }: PanelProps) {
         options={numbers(PNG_SIZES)}
         onChange={(next: string) => setSize(Number(next) as PngSize)}
       />
-      {!CANNOT_CLEAR && (
+      {canClear() && (
         <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
       )}
       <div className="save-actions">
@@ -209,7 +218,7 @@ function FilmPanel({ studio, save }: PanelProps) {
   const times = format === 'gif' ? repeats.gif : isVideo ? repeats.video : 1;
   const { all, once } = filmFrames(composition, format, fps, times);
   const tooLong = all > limits.frames;
-  const clear = limits.clear && !CANNOT_CLEAR && ground === 'clear';
+  const clear = limits.clear && canClear() && ground === 'clear';
   const flashes = flashRate(composition) > FLASH_LIMIT;
 
   if (!isAnimated(composition)) {
@@ -275,7 +284,7 @@ function FilmPanel({ studio, save }: PanelProps) {
       {isVideo && (
         <Choice label="Quality" value={quality} options={QUALITIES} onChange={setQuality} />
       )}
-      {limits.clear && !CANNOT_CLEAR && (
+      {limits.clear && canClear() && (
         <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
       )}
       <p className="film-sum">

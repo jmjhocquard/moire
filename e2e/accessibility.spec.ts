@@ -20,7 +20,7 @@ for (const study of ['tidewater', 'parallax', 'slipped-square', 'shoal']) {
     await open(page, study);
     await expectNoViolations(page);
     if (isPhone()) {
-      for (const tab of ['Form', 'Plates', 'Color', 'Save']) {
+      for (const tab of ['Form', 'Plates', 'Color', 'Motion', 'Save']) {
         await page.getByRole('tab', { name: tab }).click();
         await expectNoViolations(page);
       }
@@ -48,7 +48,7 @@ test('every view has one main heading and keeps its content in landmarks', async
   };
   await check();
   if (isPhone()) {
-    for (const tab of ['Form', 'Plates', 'Color', 'Save']) {
+    for (const tab of ['Form', 'Plates', 'Color', 'Motion', 'Save']) {
       await page.getByRole('tab', { name: tab }).click();
       await check();
     }
@@ -68,7 +68,7 @@ test('every control can be reached and seen with the keyboard alone', async ({ p
   test.skip(isPhone(), 'phones have no Tab key');
   await open(page);
   const reached: string[] = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 200; i++) {
     await page.keyboard.press('Tab');
     const stop = await page.evaluate(() => {
       const element = document.activeElement;

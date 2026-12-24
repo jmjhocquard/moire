@@ -10,7 +10,7 @@ import {
   test,
 } from './fixtures';
 
-const TABS = ['Studies', 'Form', 'Plates', 'Color', 'Save'];
+const TABS = ['Library', 'Form', 'Plates', 'Color', 'Motion', 'Save'];
 
 test('the artwork stays in view while every tab is used', async ({ page }) => {
   await open(page);
@@ -20,7 +20,7 @@ test('the artwork stays in view while every tab is used', async ({ page }) => {
     await expect(artwork(page)).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('button', { name: 'Play' })).toBeInViewport({ ratio: 1 });
   }
-  await page.getByRole('tab', { name: 'Studies' }).click();
+  await page.getByRole('tab', { name: 'Library' }).click();
   await page.getByRole('link', { name: 'Source code' }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('link', { name: 'Source code' })).toBeInViewport();
 });

@@ -611,11 +611,11 @@ select {
 
 /* Side by side below the artwork on tablets held upright. */
 .app[data-layout='stack'] .panel {
-  max-height: 34rem;
+  max-height: min(34rem, 47dvh);
 }
 
 .app[data-layout='stack'] .shelf-below:has(.timeline) ~ .panel {
-  max-height: 27rem;
+  max-height: min(27rem, 40dvh);
 }
 
 .app[data-layout='stack'] .heading {
@@ -1933,7 +1933,9 @@ kbd {
   max-height: none;
 }
 
+/* The page around it scrolls instead. */
 .pocket .lanes {
+  overflow: visible;
   padding: 0 0.75rem 0.5rem 0;
 }
 

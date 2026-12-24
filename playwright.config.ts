@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 4334;
 const deployed = process.env.MOIRE_URL;
+/** Launch options as JSON, for example to use a graphics card, which is much faster. */
+const launch = JSON.parse(process.env.MOIRE_LAUNCH ?? '{}');
 
 export default defineConfig({
   testDir: 'e2e',
@@ -19,12 +21,20 @@ export default defineConfig({
     {
       name: 'desktop',
       testIgnore: /mobile\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        launchOptions: launch,
+      },
     },
     {
       name: 'mobile',
       testMatch: /(mobile|accessibility)\.spec\.ts/,
-      use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
+      use: {
+        ...devices['Pixel 7'],
+        viewport: { width: 390, height: 844 },
+        launchOptions: launch,
+      },
     },
     {
       name: 'firefox',

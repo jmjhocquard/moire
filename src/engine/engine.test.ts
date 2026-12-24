@@ -7,9 +7,11 @@ import { bend } from './field';
 import { fringeSpacing, sweep } from './measure';
 import { paceOf, unfoldFrom } from './motion';
 import { normalize } from './normalize';
+import { pixelsOf } from './paint';
 import { buildScene } from './resolve';
 import { decode, encode } from './share';
 import { FIRST, STUDIES } from './studies';
+import { evaluate } from './timeline';
 import { applyPalette, compose, PALETTES, vary } from './variation';
 import { toSvg } from './vector';
 
@@ -37,6 +39,31 @@ describe('studies', () => {
     for (const { composition } of STUDIES) {
       expect(normalize(composition, FIRST.composition)).toEqual(composition);
     }
+  });
+});
+
+describe('small pictures', () => {
+  const frame = { width: 44, height: 33, zoom: 1, samples: 2 };
+  it('of every study differ from each other', () => {
+    const pictures = STUDIES.map(({ composition }) =>
+      pixelsOf(buildScene(evaluate(composition, 0), composition), frame),
+    );
+    let closest = Number.POSITIVE_INFINITY;
+    for (const [i, a] of pictures.entries()) {
+      for (const b of pictures.slice(0, i)) {
+        const gap = a.reduce((sum, value, k) => sum + Math.abs(value - (b[k] as number)), 0);
+        closest = Math.min(closest, gap / a.length);
+      }
+    }
+    expect(closest).toBeGreaterThan(10);
+  });
+
+  it('average their samples, and fill every pixel', () => {
+    const { composition } = STUDIES.find(({ id }) => id === 'parallax') as (typeof STUDIES)[0];
+    const pixels = pixelsOf(buildScene(composition), { ...frame, samples: 4 });
+    expect(pixels).toHaveLength(44 * 33 * 4);
+    expect(pixels.filter((_, i) => i % 4 === 3).every((alpha) => alpha === 255)).toBe(true);
+    expect(new Set(pixels).size).toBeGreaterThan(6);
   });
 });
 

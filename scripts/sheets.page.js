@@ -9,6 +9,7 @@ window.drawSheet = ({ cells, columns, width = 240, height = 180, detail = 2 }) =
     createRenderer,
     centered,
     buildScene,
+    evaluate,
   } = window.engine;
   window.renderer ??= (() => {
     const canvas = document.createElement('canvas');
@@ -27,7 +28,7 @@ window.drawSheet = ({ cells, columns, width = 240, height = 180, detail = 2 }) =
   context.fillRect(0, 0, sheet.width, sheet.height);
   context.fillStyle = '#000';
   context.font = '12px sans-serif';
-  cells.forEach(({ name, study, pattern, second, form, set = {}, seed }, i) => {
+  cells.forEach(({ name, study, pattern, second, form, set = {}, seed, at = 0 }, i) => {
     const plain = {
       ...first,
       ground: '#f4efe4',
@@ -45,7 +46,8 @@ window.drawSheet = ({ cells, columns, width = 240, height = 180, detail = 2 }) =
       merged[key] = { ...made[key], ...set[key] };
     canvas.width = width * detail;
     canvas.height = height * detail;
-    draw.draw(buildScene(normalize(merged, first)), centered(canvas.width, canvas.height, 4));
+    const whole = normalize(merged, first);
+    draw.draw(buildScene(evaluate(whole, at), whole), centered(canvas.width, canvas.height, 4));
     const x = 8 + (i % columns) * (width + 8);
     const y = 20 + Math.floor(i / columns) * (height + 24);
     context.drawImage(canvas, x, y, width, height);

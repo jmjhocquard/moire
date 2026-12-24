@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Composition } from './composition';
 import { chooseForm } from './controls';
-import { flashRate, frameAt, framesOf, jumpsAt, PRESETS, presetFor } from './motion';
+import { FLASH_LIMIT, flashRate, frameAt, framesOf, jumpsAt, PRESETS, presetFor } from './motion';
 import { normalize } from './normalize';
 import { paint } from './paint';
 import { buildScene } from './resolve';
@@ -9,6 +9,7 @@ import { decode, encode } from './share';
 import { FIRST, STUDIES, type Study } from './studies';
 import {
   absorb,
+  applies,
   EASES,
   EMPTY,
   easeAt,
@@ -379,4 +380,20 @@ describe('editing while something moves', () => {
     expect(next.form.kind).toBe('ripple');
     expect(next.motion?.tracks[0]?.keys).toHaveLength(2);
   });
+});
+
+describe('studies that move', () => {
+  const moving = STUDIES.filter(({ composition }) => composition.motion);
+  it('there are several', () => expect(moving.length).toBeGreaterThanOrEqual(8));
+  it.each(moving.map((study) => [study.name, study.composition] as const))(
+    '%s never flashes, and closes its loop',
+    (_, composition) => {
+      expect(flashRate(composition)).toBeLessThanOrEqual(FLASH_LIMIT);
+      expect(jumpsAt(composition)).toBeNull();
+      expect(normalize(composition, FIRST.composition)).toEqual(composition);
+      for (const track of composition.motion?.tracks ?? []) {
+        expect(applies(track, composition), track.path).toBe(true);
+      }
+    },
+  );
 });

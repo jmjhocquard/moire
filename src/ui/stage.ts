@@ -16,8 +16,13 @@ const REST_BUDGET = 500;
 const MAX_PIXELS = 9_000_000;
 /** With slower drawings than this, a new picture appears at once. Unfolding would only stutter. */
 const UNFOLD_BUDGET = 80;
-/** The smallest share of the full width and height to draw while things move. */
-const SHRINK = 0.6;
+/** Shares of the full width and height to draw while things move, for slow computers. */
+const SHRINKS = [1, 0.6, 0.4];
+/** A drawing that takes longer than this is made in strips, so that the page stays quick. */
+const STRIP_BUDGET = 30;
+const MAX_STRIPS = 40;
+/** Strips for the first drawing, before it is known how long one takes. */
+const FIRST_STRIPS = 6;
 
 export interface Stage {
   /** `jump` marks a new picture, which fades in and unfolds. */
@@ -91,12 +96,15 @@ export function createStage(
     const once = (cost * width * height) / 1e6;
     if (rest) return { samples: [4, 3, 2].find((n) => once * n * n < REST_BUDGET) ?? 1, shrink: 1 };
     const samples = [3, 2].find((n) => once * n * n < LIVE_BUDGET) ?? 1;
-    return { samples, shrink: once < LIVE_BUDGET * 2 ? 1 : SHRINK };
+    const shrink = SHRINKS.find((n) => once * n * n < LIVE_BUDGET * 2) ?? SHRINKS.at(-1);
+    return { samples, shrink: shrink ?? 1 };
   }
 
-  function canUnfold(): boolean {
+  /** Whether there is time for a new picture to fade in and unfold. */
+  function isQuick(): boolean {
     const { width, height } = size();
-    return ((cost ?? 0) * width * height * SHRINK ** 2) / 1e6 < UNFOLD_BUDGET;
+    const { shrink } = quality(false);
+    return ((cost ?? 0) * width * height * shrink ** 2) / 1e6 < UNFOLD_BUDGET;
   }
 
   function shownAt(now: number): Composition {
@@ -113,39 +121,53 @@ export function createStage(
     return { ...shown, form: { ...current.form, amount } };
   }
 
-  async function paint(shown: Composition, rest: boolean): Promise<void> {
+  /** Returns whether the picture was finished. One at rest gives way to anything new. */
+  async function paint(shown: Composition, rest: boolean): Promise<boolean> {
     const whole = size();
     const still = animated ? (composition as Composition) : shown;
     const active = renderer;
     if (!active) {
       const svg = await traceSvg(shown, whole.width / whole.height, '', still);
       const context = canvas.getContext('2d');
-      if (!context || disposed) return;
+      if (!context || disposed) return false;
       canvas.width = whole.width;
       canvas.height = whole.height;
       await drawSvg(context, svg, whole.width, whole.height);
-      return;
+      return true;
     }
     const { samples, shrink } = quality(rest);
     const width = Math.round(whole.width * shrink);
     const height = Math.round(whole.height * shrink);
     const scene = buildScene(shown, still);
+    const wanted = () => !disposed && renderer === active && !(rest && stale);
     // At rest there is time to wait for the best shader. In motion a general one stands in.
-    if (rest) await active.prepare(scene, samples);
-    if (disposed || renderer !== active) return;
-    // Resizing clears the canvas, so do it only when the drawing follows at once.
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
+    if (rest) await active.prepare(scene, samples, wanted);
+    if (!wanted()) return false;
+    const view = centered(width, height, samples);
+    const millions = (width * height * samples ** 2) / 1e6;
+    const strips =
+      cost === undefined
+        ? FIRST_STRIPS
+        : Math.min(MAX_STRIPS, Math.ceil((cost * millions) / STRIP_BUDGET));
     const started = performance.now();
-    const known = active.draw(scene, centered(width, height, samples));
+    let known: boolean | null;
+    if (strips > 1) known = await active.drawInStrips(scene, view, strips, wanted);
+    else {
+      // Resizing clears the canvas, so do it only when the drawing follows at once.
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      known = active.draw(scene, view);
+      await active.finished();
+    }
+    if (known === null) return false;
     canvas.dataset.samples = `${samples}`;
-    await active.finished();
     // Time spent on compiling, or on a lost context, says nothing about the next drawing.
-    if (!known || active.isLost() || renderer !== active) return;
-    const spent = ((performance.now() - started) * 1e6) / (width * height * samples ** 2);
+    if (!known || active.isLost() || renderer !== active) return true;
+    const spent = (performance.now() - started) / millions;
     cost = cost === undefined || spent < cost ? spent : cost * 0.8 + spent * 0.2;
+    return true;
   }
 
   /** While the context is lost there is nothing to draw on. `restore` starts again. */
@@ -197,7 +219,7 @@ export function createStage(
     onFrame(shown);
     paint(shown, rest)
       .then(
-        () => true,
+        (done) => done || stale,
         (error: unknown) => {
           if (disposed || renderer?.isLost()) return false;
           console.error(error);
@@ -276,8 +298,9 @@ export function createStage(
       const wasAnimated = animated;
       animated = isAnimated(next);
       if (jump && !first && !isCalm()) {
-        fade();
-        const from = !animated && canUnfold() ? unfoldFrom(next) : next.form.amount;
+        // Copying the old picture waits for the computer to finish it, so only do that if it is quick.
+        if (isQuick()) fade();
+        const from = !animated && isQuick() ? unfoldFrom(next) : next.form.amount;
         unfold = from === next.form.amount ? undefined : { from, since: performance.now() };
       } else if (isCalm()) unfold = undefined;
       composition = next;

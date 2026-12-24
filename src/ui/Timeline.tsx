@@ -136,15 +136,15 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
   const isSelected = selection?.path === track.path;
   const loops = motion.mode === 'loop';
 
-  function shift(from: number, to: number) {
+  /** Returns where the key went. */
+  function shift(from: number, to: number): number {
     const next = moveKey(track, from, to);
-    if (next === track) return;
+    if (next === track) return from;
     const at = next.keys.find((key) => !track.keys.some((old) => old.at === key.at))?.at ?? from;
-    held.current = at;
     editMotion(`move ${track.path}`, (current) =>
       withTrack(current, track.path, (own) => moveKey(own, from, at)),
     );
-    onSelect({ path: track.path, at });
+    return at;
   }
 
   function drag(event: PointerEvent) {
@@ -154,14 +154,15 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
     // Snap to the playhead, then to hundredths, unless Shift is held.
     const near = Math.abs(place - playhead.get()) * box.width < 5;
     const at = event.shiftKey ? place : near ? playhead.get() : Math.round(place * 100) / 100;
-    shift(held.current, localTime(track, at));
+    held.current = shift(held.current, localTime(track, at));
   }
 
   function press(event: KeyboardEvent, key: Key) {
     const step = event.shiftKey ? 0.1 : 0.01;
-    if (event.key === 'ArrowLeft') shift(key.at, key.at - step);
-    else if (event.key === 'ArrowRight') shift(key.at, key.at + step);
-    else if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const to = key.at + (event.key === 'ArrowLeft' ? -step : step);
+      onSelect({ path: track.path, at: shift(key.at, to) });
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
       editMotion(`remove ${track.path} ${key.at}`, (current) =>
         withTrack(current, track.path, (own) => ({
           ...own,
@@ -241,13 +242,17 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
                 onPointerDown={(event) => {
                   if (event.button !== 0) return;
                   event.currentTarget.setPointerCapture(event.pointerId);
+                  // Choosing it opens the details, which narrows the lane, so that waits for the end.
                   held.current = key.at;
-                  onSelect({ path: track.path, at: key.at });
                 }}
                 onPointerMove={(event) => {
                   if (event.currentTarget.hasPointerCapture(event.pointerId)) drag(event);
                 }}
                 onPointerUp={() => {
+                  if (held.current !== null) onSelect({ path: track.path, at: held.current });
+                  held.current = null;
+                }}
+                onPointerCancel={() => {
                   held.current = null;
                 }}
                 onClick={() => {

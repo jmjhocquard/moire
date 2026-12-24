@@ -14,6 +14,15 @@ export const SHEETS = {
     height: 240,
     cells: STUDIES.map(({ id, name }) => ({ name, study: id })),
   },
+  /** Studies that move, at five moments of their cycle. */
+  moving: {
+    columns: 5,
+    width: 300,
+    height: 225,
+    cells: STUDIES.filter(({ composition }) => composition.motion).flatMap(({ id, name }) =>
+      [0, 0.2, 0.4, 0.6, 0.8].map((at) => ({ name: `${name} ${at}`, study: id, at })),
+    ),
+  },
   patterns: {
     columns: 5,
     cells: PATTERNS.map((pattern) => ({

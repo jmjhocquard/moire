@@ -293,8 +293,12 @@ export function PlateSection(props: PlateSectionProps) {
   const { composition, base, edit, editPlate } = studio;
   const plate = useShown(studio)[id];
   const mark = markFor(studio, onKey);
-  // Another pattern starts from values of its own, so the ones before are nothing to go back to.
-  const origins = base[id].pattern === plate.pattern ? base[id] : null;
+  // Another pattern goes back to what choosing it gives.
+  const origins = useMemo(
+    () =>
+      base[id].pattern === plate.pattern ? base[id] : choosePattern(base, id, plate.pattern)[id],
+    [base, id, plate.pattern],
+  );
   const name = `Plate ${id.toUpperCase()}`;
   const power = useRef<HTMLElement>(null);
   const tab = (value: PlateId) => {
@@ -352,11 +356,11 @@ export function PlateSection(props: PlateSectionProps) {
                 label={label}
                 unit={unit}
                 value={plate[key]}
-                origin={origins?.[key] ?? plate[key]}
+                origin={origins[key]}
                 range={plateRange(id, plate, key)}
                 onChange={(value) => editPlate(id, { [key]: value })}
                 onReset={
-                  origins && plate[key] !== origins[key] && resets(studio, `${id}.${key}`)
+                  plate[key] !== origins[key] && resets(studio, `${id}.${key}`)
                     ? () => editPlate(id, { [key]: origins[key] })
                     : undefined
                 }

@@ -1,5 +1,5 @@
 import type { Composition, Finish, Form, Plate } from './composition';
-import type { Motion } from './timeline';
+import type { Ease, Key, Mode, Motion, Shape, Track, Value } from './timeline';
 
 export interface Study {
   id: string;
@@ -60,6 +60,30 @@ function study(
     },
   };
 }
+
+/** A track that swings between two values, or runs from one to the other with `saw`. */
+const wave = (path: string, low: Value, high: Value, shape: Shape = 'sine', offset = 0): Track => ({
+  path,
+  on: true,
+  offset,
+  keys: [],
+  wave: { shape, low, high, cycles: 1 },
+});
+const EASE: Ease = [0.45, 0, 0.2, 1];
+const keys = (path: string, stops: [at: number, value: Value][], offset = 0): Track => ({
+  path,
+  on: true,
+  offset,
+  keys: stops.map(([at, value]): Key => ({ at, value, ease: EASE })),
+  wave: null,
+});
+const motion = (duration: number, tracks: Track[], mode: Mode = 'loop'): Motion => ({
+  duration,
+  mode,
+  speed: 100,
+  reverse: false,
+  tracks,
+});
 
 export const STUDIES: Study[] = [
   study(
@@ -627,6 +651,144 @@ export const STUDIES: Study[] = [
     { kind: 'flat' },
     { pattern: 'spiral', pitch: 26, count: 30, weight: 50, inks: ['#0047ff'], blend: 'overprint' },
     { pattern: 'spiral', count: -30, weight: 50, inks: ['#ff5400'], blend: 'overprint' },
+  ),
+  study(
+    'Free fall',
+    'Tiles drop towards a center that they never reach.',
+    '#0b0b12',
+    7,
+    { kind: 'twist', amount: 24, size: 760, detail: 1 },
+    { pattern: 'tunnel', count: 28, weight: 92, inks: ['#f3f0e6', '#ff4a1c', '#2b3cff'] },
+    undefined,
+    { motion: motion(8, [wave('a.phase', 100, 0, 'saw'), wave('form.amount', 6, 34)]) },
+  ),
+  study(
+    'Lockstep',
+    'One set of rings circles another. The fringes between them do the traveling.',
+    '#f3efe4',
+    7,
+    { kind: 'flat' },
+    { pattern: 'rings', pitch: 24, weight: 50, inks: ['#101014'] },
+    { pattern: 'rings', weight: 50, inks: ['#f3efe4'], blend: 'invert' },
+    { motion: motion(12, [wave('b.x', -84, 84), wave('b.y', -84, 84, 'sine', 0.25)]) },
+  ),
+  study(
+    'Lodestone',
+    'Needles turn to face a magnet that nobody sees.',
+    '#f0ebdd',
+    7,
+    { kind: 'twist', amount: 42, size: 760, detail: 1 },
+    {
+      pattern: 'needles',
+      pitch: 46,
+      angle: 90,
+      weight: 34,
+      depth: 96,
+      inks: ['#d7263d', '#1b1b1e', '#1b1b1e'],
+      tone: 'form',
+    },
+    undefined,
+    { motion: motion(14, [wave('form.x', -260, 260), wave('form.y', -150, 150, 'sine', 0.25)]) },
+  ),
+  study(
+    'Turning glass',
+    'A kaleidoscope with marble inside, turned a little and back.',
+    '#fff3dc',
+    63,
+    { kind: 'marble', amount: 62, size: 1200, detail: 70, x: 120, y: -60 },
+    {
+      pattern: 'contours',
+      count: 18,
+      weight: 100,
+      inks: ['#fff3dc', '#e63946', '#1d3557', '#f4a261', '#2a9d8f'],
+    },
+    undefined,
+    { finish: { mirror: 5 }, motion: motion(20, [wave('moment', 0, 0.1)]) },
+  ),
+  study(
+    'Origami',
+    'A flat checkerboard folds, rests and lies down again.',
+    '#fbf3e4',
+    11,
+    { kind: 'fold', amount: 78, size: 130, detail: 3, turn: 18 },
+    {
+      pattern: 'checks',
+      pitch: 100,
+      weight: 100,
+      inks: ['#1a1a2e', '#e94560', '#f5b700'],
+      tone: 'form',
+    },
+    undefined,
+    {
+      motion: motion(14, [
+        keys(
+          'form.amount',
+          [
+            [0, 0],
+            [0.42, 78],
+            [0.58, 78],
+          ],
+          0.5,
+        ),
+      ]),
+    },
+  ),
+  study(
+    'Metronome',
+    'Two sets of lines swing past each other, and wide bands sweep between them.',
+    '#ffffff',
+    7,
+    { kind: 'flat' },
+    { pitch: 17, angle: 90, weight: 50, inks: ['#ff3d2e'], blend: 'overprint' },
+    { weight: 50, pitch: 104, inks: ['#0047d9'], blend: 'overprint' },
+    { motion: motion(10, [wave('b.angle', -7, 7)]) },
+  ),
+  study(
+    'Breathing room',
+    'Two dot screens take turns to swell and to shrink.',
+    '#fff7ea',
+    22,
+    { kind: 'lattice', amount: 34, size: 620, detail: 3 },
+    {
+      pattern: 'dots',
+      pitch: 44,
+      angle: 15,
+      weight: 92,
+      swell: 30,
+      inks: ['#ff5964'],
+      blend: 'overprint',
+    },
+    { pattern: 'dots', angle: 30, weight: 30, swell: -30, inks: ['#1b9aaa'], blend: 'overprint' },
+    {
+      motion: motion(8, [
+        wave('a.weight', 34, 100, 'sine', 0.25),
+        wave('b.weight', 100, 34, 'sine', 0.25),
+      ]),
+    },
+  ),
+  study(
+    'Last light',
+    'A sun behind level lines goes down, and the sky with it.',
+    '#ffd9a0',
+    31,
+    { kind: 'lens', amount: 76, size: 400, detail: 1, turn: -90 },
+    {
+      pattern: 'lines',
+      pitch: 42,
+      weight: 62,
+      swell: -30,
+      inks: ['#7a1f3d', '#e4572e', '#fff3c4'],
+      tone: 'form',
+    },
+    undefined,
+    {
+      motion: motion(34, [
+        wave('form.y', -60, 390),
+        wave('ground', '#ffd9a0', '#1b1036'),
+        wave('a.ink.0', '#7a1f3d', '#4b3aa8'),
+        wave('a.ink.1', '#e4572e', '#c23b6b'),
+      ]),
+    },
   ),
 ];
 

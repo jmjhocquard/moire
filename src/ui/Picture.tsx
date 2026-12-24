@@ -9,7 +9,21 @@ interface PictureProps {
   zoom?: number;
 }
 
-/** A small, still rendering of a composition. */
+/** Calls back once when an element is on screen, or about to scroll there. */
+function whenNear(element: Element, act: () => void): () => void {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      act();
+    },
+    { rootMargin: '160px' },
+  );
+  observer.observe(element);
+  return () => observer.disconnect();
+}
+
+/** A small, still rendering of a composition, drawn once it comes into view. */
 export function Picture({ composition, width, height, zoom = 1 }: PictureProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -20,9 +34,16 @@ export function Picture({ composition, width, height, zoom = 1 }: PictureProps) 
     const target = canvas.current;
     if (!target) return;
     delete target.dataset.drawn;
-    drawPicture(target, composition, zoom).then(() => {
-      target.dataset.drawn = 'true';
-    }, console.error);
+    let current = true;
+    const leave = whenNear(target, () => {
+      drawPicture(target, composition, zoom, () => current).then((drawn) => {
+        if (drawn) target.dataset.drawn = 'true';
+      }, console.error);
+    });
+    return () => {
+      current = false;
+      leave();
+    };
   }, [composition, zoom, across, down]);
   return (
     <canvas

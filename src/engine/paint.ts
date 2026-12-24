@@ -1,4 +1,5 @@
 import { type Rgb, toRgb } from './color';
+import { SHEET } from './composition';
 import {
   bend,
   type Cell,
@@ -84,4 +85,41 @@ export function paint(scene: Scene, x: number, y: number): Rgb {
     }
   });
   return sheet;
+}
+
+/** A part of the middle of the sheet, as the pixels of a picture. */
+export interface Frame {
+  width: number;
+  height: number;
+  /** Above 1 it shows less of the sheet, larger. */
+  zoom: number;
+  /** Each pixel averages this many samples squared. */
+  samples: number;
+}
+
+/** Small pictures. For large ones the shader is far quicker, but only with a graphics card. */
+export function pixelsOf(scene: Scene, frame: Frame): Uint8ClampedArray<ArrayBuffer> {
+  const { width, height, zoom, samples } = frame;
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  const scale = SHEET / Math.min(width, height) / zoom;
+  const step = scale / samples;
+  const left = -(width * scale) / 2 + step / 2;
+  const top = -(height * scale) / 2 + step / 2;
+  const share = 255 / samples ** 2;
+  for (let i = 0; i < width * height; i++) {
+    const x = left + (i % width) * scale;
+    const y = top + Math.floor(i / width) * scale;
+    let [red, green, blue] = [0, 0, 0];
+    for (let k = 0; k < samples ** 2; k++) {
+      const [r, g, b] = paint(scene, x + (k % samples) * step, y + Math.floor(k / samples) * step);
+      red += r;
+      green += g;
+      blue += b;
+    }
+    pixels[i * 4] = red * share;
+    pixels[i * 4 + 1] = green * share;
+    pixels[i * 4 + 2] = blue * share;
+    pixels[i * 4 + 3] = 255;
+  }
+  return pixels;
 }

@@ -1,82 +1,86 @@
 import type { Composition, FormKind, Pattern, Plate } from '../engine/composition';
-import { drawSvg, traceSvg } from '../engine/export';
-import { centered, createRenderer, type Renderer } from '../engine/renderer';
+import type { Frame } from '../engine/paint';
+import type { PictureRequest } from '../engine/picture.worker';
 import { buildScene } from '../engine/resolve';
 import { FIRST } from '../engine/studies';
+import { evaluate } from '../engine/timeline';
 
-/** Small pictures share one hidden canvas and are drawn one per frame, so the page stays smooth. */
-let shared: { canvas: HTMLCanvasElement; renderer: Renderer | null } | undefined;
-const urgent: (() => Promise<void>)[] = [];
-const patient: (() => Promise<void>)[] = [];
-let working = false;
-
-function studio() {
-  if (!shared) {
-    const canvas = document.createElement('canvas');
-    shared = { canvas, renderer: createRenderer(canvas, false) };
-    canvas.addEventListener('webglcontextlost', () => {
-      shared = undefined;
-    });
-  }
-  return shared;
+interface Job extends PictureRequest {
+  wanted(): boolean;
+  resolve(pixels: Uint8ClampedArray<ArrayBuffer> | null): void;
+  reject(error: Error): void;
 }
-
-const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-
-async function work(): Promise<void> {
-  if (working) return;
-  working = true;
-  for (let job = next(); job; job = next()) {
-    await nextFrame();
-    await job();
-  }
-  working = false;
-}
-
-const next = () => urgent.shift() ?? patient.shift();
 
 /**
- * Draw a composition onto a small canvas. `zoom` above 1 shows less of the sheet, larger. Pictures
- * that controls depend on go first.
+ * Small pictures are drawn one at a time by a worker, which needs no graphics card and never holds
+ * up the page or the artwork.
  */
-export function drawPicture(
+let worker: Worker | undefined;
+let current: Job | undefined;
+const urgent: Job[] = [];
+const patient: Job[] = [];
+
+function next(): void {
+  if (current) return;
+  let job = urgent.shift() ?? patient.shift();
+  while (job && !job.wanted()) {
+    job.resolve(null);
+    job = urgent.shift() ?? patient.shift();
+  }
+  if (!job) return;
+  current = job;
+  start().postMessage({ scene: job.scene, frame: job.frame } satisfies PictureRequest);
+}
+
+function start(): Worker {
+  if (worker) return worker;
+  worker = new Worker(new URL('../engine/picture.worker.ts', import.meta.url), { type: 'module' });
+  const finish = (act: (job: Job) => void) => {
+    const done = current;
+    current = undefined;
+    if (done) act(done);
+    next();
+  };
+  worker.onmessage = ({ data }: MessageEvent<Uint8ClampedArray<ArrayBuffer>>) =>
+    finish((job) => job.resolve(data));
+  worker.onerror = (event) => {
+    worker?.terminate();
+    worker = undefined;
+    finish((job) => job.reject(new Error(event.message || 'The picture could not be drawn')));
+  };
+  return worker;
+}
+
+/** An animated artwork shows the frame it opens on. */
+const pixelsFor = (
+  composition: Composition,
+  frame: Frame,
+  queue: Job[],
+  wanted: () => boolean,
+): Promise<Uint8ClampedArray<ArrayBuffer> | null> =>
+  new Promise((resolve, reject) => {
+    const scene = buildScene(evaluate(composition, 0), composition);
+    queue.push({ scene, frame, wanted, resolve, reject });
+    next();
+  });
+
+/**
+ * Draw a composition onto a small canvas. Returns false if it was no longer `wanted` when its turn
+ * came.
+ */
+export async function drawPicture(
   target: HTMLCanvasElement,
   composition: Composition,
-  zoom = 1,
-  first = false,
-): Promise<void> {
+  zoom: number,
+  wanted: () => boolean,
+): Promise<boolean> {
   const { width, height } = target;
-  const draw = async (retry = true): Promise<void> => {
-    const context = target.getContext('2d');
-    if (!context) return;
-    const { canvas, renderer } = studio();
-    if (!renderer) {
-      const svg = await traceSvg(composition, width / height, '');
-      const [w, h] = [width * zoom, height * zoom];
-      context.setTransform(1, 0, 0, 1, (width - w) / 2, (height - h) / 2);
-      await drawSvg(context, svg, w, h);
-      return;
-    }
-    canvas.width = width;
-    canvas.height = height;
-    const view = centered(width, height, 4);
-    const scale = view.scale / zoom;
-    const part = { ...view, scale, left: (-width * scale) / 2, top: (-height * scale) / 2 };
-    renderer.draw(buildScene(composition), part);
-    // Copying waits for the drawing, and would freeze the page for as long as that takes.
-    await renderer.finished();
-    if (renderer.isLost()) {
-      if (shared?.renderer === renderer) shared = undefined;
-      if (!retry) throw new Error('The drawing context was lost');
-      await draw(false);
-      return;
-    }
-    context.drawImage(canvas, 0, 0);
-  };
-  return new Promise((resolve, reject) => {
-    (first ? urgent : patient).push(() => draw().then(resolve, reject));
-    work();
-  });
+  // Pixels on dense screens are too small for anyone to see how smooth each one is.
+  const samples = width > 120 ? 2 : 3;
+  const pixels = await pixelsFor(composition, { width, height, zoom, samples }, patient, wanted);
+  if (!pixels || !wanted()) return false;
+  target.getContext('2d')?.putImageData(new ImageData(pixels, width, height), 0, 0);
+  return true;
 }
 
 const BASE: Composition = {
@@ -140,7 +144,7 @@ const PATTERN_GLYPHS: Record<Pattern, Composition> = {
 
 PATTERN_GLYPHS.contours.form = { ...BASE.form, kind: 'silk', amount: 40, size: 1000, detail: 60 };
 PATTERN_GLYPHS.needles.form = { ...BASE.form, kind: 'silk', amount: 1, size: 900, detail: 20 };
-const GLYPH_PIXELS = 96;
+const GLYPH_PIXELS = 72;
 const glyphs = new Map<string, Promise<string>>();
 
 /** A form or pattern as a mask image, so that style sheets can color it. */
@@ -150,16 +154,17 @@ export function glyph(name: FormKind | Pattern): Promise<string> {
   const composition =
     name in FORM_GLYPHS ? FORM_GLYPHS[name as FormKind] : PATTERN_GLYPHS[name as Pattern];
   const made = (async () => {
+    const frame = { width: GLYPH_PIXELS, height: GLYPH_PIXELS, zoom: 1, samples: 3 };
+    // Controls depend on these, so they go before the studies.
+    const pixels = await pixelsFor(composition, frame, urgent, () => true);
     const canvas = document.createElement('canvas');
     canvas.width = GLYPH_PIXELS;
     canvas.height = GLYPH_PIXELS;
-    await drawPicture(canvas, composition, 1, true);
     const context = canvas.getContext('2d');
-    if (!context) return '';
+    if (!context || !pixels) return '';
     // Turn white on black into opaque on transparent.
-    const image = context.getImageData(0, 0, GLYPH_PIXELS, GLYPH_PIXELS);
-    for (let i = 0; i < image.data.length; i += 4) image.data[i + 3] = image.data[i] as number;
-    context.putImageData(image, 0, 0);
+    for (let i = 0; i < pixels.length; i += 4) pixels[i + 3] = pixels[i] as number;
+    context.putImageData(new ImageData(pixels, GLYPH_PIXELS, GLYPH_PIXELS), 0, 0);
     return `url(${canvas.toDataURL()})`;
   })();
   glyphs.set(name, made);

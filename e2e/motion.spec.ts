@@ -1,0 +1,308 @@
+import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
+import type { Motion } from '../src/engine/timeline';
+import {
+  composition,
+  expect,
+  expectDifferent,
+  expectSame,
+  field,
+  open,
+  pick,
+  picture,
+  press,
+  slider,
+  test,
+  type,
+} from './fixtures';
+
+const motionOf = async (page: Page) => (await composition(page)).motion as Motion;
+const playhead = (page: Page) => page.getByRole('slider', { name: 'Playhead' });
+const at = async (page: Page) => Number(await playhead(page).getAttribute('aria-valuenow'));
+const openTimeline = (page: Page) => page.getByRole('button', { name: 'Timeline' }).click();
+
+test.beforeEach(async ({ page }) => {
+  // Smaller pictures draw sooner without a graphics card.
+  await page.setViewportSize({ width: 1100, height: 700 });
+});
+
+test('a still artwork gets keys, moves between them, and undo takes them back', async ({
+  page,
+}) => {
+  await open(page, 'watermark');
+  const still = await composition(page);
+  await openTimeline(page);
+  await expect(page.getByText('Nothing moves along the timeline yet.')).toBeVisible();
+
+  await press(page, 'Add a setting');
+  await press(page, 'Form depth');
+  expect((await motionOf(page)).tracks).toMatchObject([
+    { path: 'form.amount', keys: [{ at: 0, value: 26 }] },
+  ]);
+  // Going elsewhere and changing the value adds a second key.
+  await playhead(page).focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('PageDown');
+  await type(page, 'Form depth value', '60');
+  const { tracks, duration } = await motionOf(page);
+  expect(tracks[0]?.keys).toMatchObject([{ at: 0, value: 26 }, { value: 60 }]);
+  expect(tracks[0]?.keys[1]?.at).toBeCloseTo(0.8, 3);
+  expect(await at(page)).toBeCloseTo(0.8 * duration, 1);
+
+  // Half way it is in between, on the slider and in the picture.
+  const high = await picture(page);
+  await playhead(page).focus();
+  await page.keyboard.press('Home');
+  const low = await picture(page);
+  expectDifferent(low, high);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('PageUp');
+  const middle = Number(await field(page, 'Form depth value').inputValue());
+  expect(middle).toBeGreaterThan(35);
+  expect(middle).toBeLessThan(52);
+  await expect(slider(page, 'Form depth')).toHaveAttribute('aria-valuetext', `${middle}%`);
+
+  await press(page, 'Undo');
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual(still);
+  await press(page, 'Redo');
+  expect((await motionOf(page)).tracks[0]?.keys).toHaveLength(1);
+});
+
+test('keys can be dragged, typed, eased, removed and cleared', async ({ page }) => {
+  await open(page, 'origami');
+  const lane = page.locator('.lane').first();
+  const keys = page.locator('.key');
+  await expect(keys).toHaveCount(3);
+  const box = await lane.boundingBox();
+  if (!box) throw new Error('No lane');
+
+  // This track runs half a cycle ahead, so its first key shows in the middle.
+  const first = page.getByRole('button', { name: 'Form depth, key at 7.0 s' });
+  const middle = await first.boundingBox();
+  if (!middle) throw new Error('No key');
+  const y = middle.y + middle.height / 2;
+  await page.mouse.move(middle.x + middle.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, y, { steps: 6 });
+  await page.mouse.up();
+  const place = (await motionOf(page)).tracks[0]?.keys.find(({ value }) => value === 0)?.at;
+  expect(place).toBeCloseTo(0.1, 2);
+
+  await expect(page.getByRole('region', { name: 'Form depth, motion' })).toBeVisible();
+  await type(page, 'Key value', '25');
+  await type(page, 'Key time', '9.8');
+  await page.getByLabel('Then').selectOption('Hold');
+  const typed = (await motionOf(page)).tracks[0]?.keys.find(({ value }) => value === 25);
+  expect(typed?.at).toBeCloseTo(0.2, 2);
+  expect(typed?.ease).toBe('hold');
+  await page.getByLabel('Then').selectOption('Ease in');
+  await expect(page.locator('.curve')).toBeVisible();
+
+  await press(page, 'Delete this key');
+  await expect(keys).toHaveCount(2);
+  await keys.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Delete');
+  await expect(keys).toHaveCount(1);
+  // The last key stays, since a track without any would do nothing.
+  await keys.first().focus();
+  await page.keyboard.press('Delete');
+  await expect(keys).toHaveCount(1);
+  await lane.dblclick({ position: { x: box.width * 0.3, y: 6 } });
+  await expect(keys).toHaveCount(2);
+  await press(page, 'Remove the motion of Form depth');
+  await expect(page.getByText('Nothing moves along the timeline yet.')).toBeVisible();
+});
+
+test('curves can be bent with the pointer and the keyboard', async ({ page }) => {
+  await open(page, 'origami');
+  await page.locator('.key').first().click();
+  const easeOf = async () => (await motionOf(page)).tracks[0]?.keys.map(({ ease }) => ease);
+  const before = await easeOf();
+  await type(page, 'Start of the curve, time', '0.7');
+  const after = await easeOf();
+  expect(after).not.toEqual(before);
+  await expect(page.getByLabel('Then')).toHaveValue('Custom');
+  const handle = page.locator('.curve circle').first();
+  await handle.scrollIntoViewIfNeeded();
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('No handle');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 30, box.y - 20, { steps: 4 });
+  await page.mouse.up();
+  expect(await easeOf()).not.toEqual(after);
+});
+
+test('a setting can swing in a wave instead, run ahead and be left out', async ({ page }) => {
+  await open(page, 'metronome');
+  await page.locator('.lane-label').click();
+  await pick(page, 'Wave shape', 'Triangle');
+  await type(page, 'Plate B angle, to', '12');
+  await type(page, 'Times a cycle', '2');
+  await type(page, 'Runs ahead by', '25');
+  expect((await motionOf(page)).tracks[0]).toMatchObject({
+    offset: 0.25,
+    wave: { shape: 'triangle', low: -7, high: 12, cycles: 2 },
+  });
+  await pick(page, 'Plate B angle moves by', 'Keys');
+  expect((await motionOf(page)).tracks[0]).toMatchObject({
+    wave: null,
+    keys: [{ value: -7 }, { value: 12 }],
+  });
+  await pick(page, 'Plate B angle moves by', 'Wave');
+  expect((await motionOf(page)).tracks[0]?.wave).toMatchObject({ low: -7, high: 12 });
+
+  // A track that is left out holds still.
+  await press(page, 'Play Plate B angle');
+  expect((await motionOf(page)).tracks[0]?.on).toBe(false);
+});
+
+test('it plays in time, and pauses where it stands', async ({ page }) => {
+  await open(page, 'lockstep');
+  const start = await picture(page);
+  expect(await at(page)).toBe(0);
+  await press(page, 'Play');
+  const clock = Date.now();
+  await page.waitForTimeout(1500);
+  const seen = await at(page);
+  const spent = (Date.now() - clock) / 1000;
+  // It follows the clock however long each frame takes to draw.
+  expect(seen).toBeGreaterThan(0.7);
+  expect(seen).toBeLessThan(spent + 0.7);
+  await press(page, 'Pause');
+  const paused = await at(page);
+  const drawn = await picture(page);
+  expectDifferent(drawn, start);
+  await page.waitForTimeout(400);
+  expect(await at(page)).toBe(paused);
+  expectSame(await picture(page), drawn);
+  await playhead(page).focus();
+  await page.keyboard.press('Home');
+  expectSame(await picture(page), start);
+});
+
+test('length, speed, direction and repeats are part of the artwork and its link', async ({
+  page,
+}) => {
+  await open(page, 'free-fall');
+  await type(page, 'Length in seconds', '5');
+  await type(page, 'Speed', '150');
+  await press(page, 'Backwards');
+  await pick(page, 'Playback', 'Ping-pong');
+  const made = await composition(page);
+  expect(made.motion).toMatchObject({ duration: 5, speed: 150, reverse: true, mode: 'pingpong' });
+  await expect.poll(() => page.url()).toContain('#3_');
+  await page.reload();
+  expect(await composition(page)).toEqual(made);
+});
+
+test('playing once stops at the end, and starts over from there', async ({ page }) => {
+  await open(page, 'free-fall');
+  await pick(page, 'Playback', 'Once');
+  await type(page, 'Length in seconds', '1.5');
+  await press(page, 'Play');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible({
+    timeout: 12_000,
+  });
+  expect(await at(page)).toBe(1.5);
+  await press(page, 'Play');
+  await expect.poll(() => at(page)).toBeLessThan(1.5);
+});
+
+test('presets give any artwork a motion that can be copied to another', async ({ page }) => {
+  await open(page, 'isobar');
+  await openTimeline(page);
+  const choose = async (name: string) => {
+    await press(page, 'Presets');
+    await page.getByRole('menuitem', { name }).click();
+  };
+  await choose('Breathe');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await press(page, 'Pause');
+  const { motion } = await composition(page);
+  expect(motion?.tracks.length).toBeGreaterThan(0);
+  await choose('Copy motion');
+  await expect(page.getByRole('status')).toContainText('Motion copied');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await page.keyboard.press('[');
+  await expect(page.getByRole('heading', { name: 'Kiln' })).toBeVisible();
+  expect((await composition(page)).motion).toBeNull();
+  await choose('Paste motion');
+  expect((await motionOf(page)).duration).toBe(motion?.duration);
+  await choose('Remove all motion');
+  expect((await composition(page)).motion).toBeNull();
+});
+
+test('a motion that flashes is slowed until someone asks for full speed', async ({ page }) => {
+  await open(page, 'metronome');
+  await type(page, 'Length in seconds', '1');
+  const warning = page.locator('.warning');
+  await expect(warning).toContainText('so that it does not flash');
+  await press(page, 'Play at full speed');
+  await expect(warning).toContainText('photosensitive epilepsy');
+  await press(page, 'Play safely');
+  await expect(warning).toContainText('so that it does not flash');
+  await press(page, 'Undo');
+  await expect(warning).toHaveCount(0);
+});
+
+test('a loop that jumps says so, and offers to go back and forth', async ({ page }) => {
+  await open(page, 'free-fall');
+  await page.locator('.lane-label', { hasText: 'Form twist' }).click();
+  await pick(page, 'Wave shape', 'Saw');
+  await expect(page.locator('.warning')).toContainText('Form twist jumps where the loop starts');
+  await press(page, 'Go back and forth instead');
+  expect((await motionOf(page)).mode).toBe('pingpong');
+  await expect(page.locator('.warning')).toHaveCount(0);
+});
+
+for (const [name, format, start, extension] of [
+  ['GIF', 'GIF', 'GIF89a', 'gif'],
+  ['PNG frames', 'PNG frames', 'PK', '-frames.zip'],
+] as const) {
+  test(`an animation is saved as ${name} from the panel`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page, 'free-fall');
+    await type(page, 'Length in seconds', '1');
+    await press(page, 'Save');
+    await pick(page, 'What to save', 'Animation');
+    await pick(page, 'Format', format);
+    const sizes = page.getByRole('radiogroup', { name: 'Longest side, in pixels' });
+    await sizes.getByRole('radio').first().click();
+    await page
+      .getByRole('radiogroup', { name: 'Frames a second' })
+      .getByRole('radio')
+      .first()
+      .click();
+    await expect(page.locator('.film-sum')).toContainText('1.0 s');
+    const waiting = page.waitForEvent('download', { timeout: 80_000 });
+    await press(page, `Save ${format}`);
+    const file = await waiting;
+    expect(file.suggestedFilename()).toContain(extension);
+    const bytes = await readFile(await file.path());
+    expect(bytes.subarray(0, start.length).toString('latin1')).toBe(start);
+    await expect(page.getByRole('status')).toContainText('Saved moire-free-fall-edited');
+  });
+}
+
+test('saving an animation can be canceled', async ({ page }) => {
+  await open(page, 'free-fall');
+  await press(page, 'Save');
+  await pick(page, 'What to save', 'Animation');
+  await pick(page, 'Format', 'GIF');
+  await press(page, 'Save GIF');
+  await page.getByRole('button', { name: /^Cancel/ }).click();
+  await expect(page.getByRole('status')).toContainText('Canceled. Nothing was saved.');
+  await expect(page.getByRole('button', { name: 'Save GIF' })).toBeVisible();
+});
+
+test('a still artwork is given a motion before it is saved as an animation', async ({ page }) => {
+  await open(page, 'kiln');
+  await press(page, 'Save');
+  await pick(page, 'What to save', 'Animation');
+  await press(page, 'Let it drift');
+  await expect(page.locator('.film-sum')).toBeVisible();
+  expect((await composition(page)).motion?.tracks.length).toBeGreaterThan(0);
+});
