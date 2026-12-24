@@ -221,7 +221,8 @@ test('saving an SVG shows that it is working, and saves once', async ({ page }) 
   expect(files).toEqual(['moire-tidewater.svg']);
 });
 
-test('a copied link opens the same artwork elsewhere', async ({ page, context }) => {
+test('a copied link opens the same artwork elsewhere', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium lets a test read the clipboard.');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page);
   await press(page, 'Shuffle');

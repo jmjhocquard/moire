@@ -26,6 +26,21 @@ export default defineConfig({
       testMatch: /(mobile|accessibility)\.spec\.ts/,
       use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
     },
+    {
+      name: 'firefox',
+      testIgnore: /mobile\.spec\.ts/,
+      use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'webkit',
+      testIgnore: /mobile\.spec\.ts/,
+      use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'webkit-mobile',
+      testMatch: /mobile\.spec\.ts/,
+      use: { ...devices['iPhone 14'], viewport: { width: 390, height: 844 } },
+    },
   ],
   // Test the production build, served from the same subpath as GitHub Pages.
   ...(deployed

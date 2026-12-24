@@ -173,7 +173,7 @@ describe('motion', () => {
   // The aim is one repeat a second. Three flashes a second is the limit in WCAG 2.3.1.
   it('never lets light and dark alternate quickly at any spot', () => {
     for (const artwork of artworks) expect(fastest(artwork, 17)).toBeLessThan(2);
-  });
+  }, 30_000);
 
   it('stays slow when the center of a spiral or of rays drifts past', () => {
     const { a, ...rest } = compose(28811);

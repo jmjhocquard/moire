@@ -77,7 +77,11 @@ for (const [width, height] of [
   });
 }
 
-test('one finger moves the form, two fingers also size and turn it', async ({ page }) => {
+test('one finger moves the form, two fingers also size and turn it', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium lets a test place several fingers.');
   await open(page, 'concertina');
   const before = await composition(page);
   const box = await artwork(page).boundingBox();
