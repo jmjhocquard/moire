@@ -1,22 +1,43 @@
 // Takes the README screenshots from the production build. Run `pnpm build` first.
+// MOIRE_LAUNCH takes Playwright launch options as JSON, for example to use a graphics card.
 import { mkdir } from 'node:fs/promises';
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
 
 const FOLDER = 'docs/screenshots';
 const ADDRESS = 'http://localhost:4335/moire/';
+const named = (page, name) => page.getByRole('button', { name, exact: true });
 const SHOTS = [
   { file: 'desktop.png', study: 'bathysphere', width: 1440, height: 900 },
+  {
+    file: 'motion.png',
+    study: 'turning-glass',
+    width: 1440,
+    height: 900,
+    async act(page) {
+      await page.getByRole('slider', { name: 'Playhead' }).focus();
+      for (let i = 0; i < 3; i++) await page.keyboard.press('PageUp');
+      await page.locator('.lane-label').first().click();
+    },
+  },
   { file: 'tablet.png', study: 'kiln', width: 820, height: 1180, touch: true },
-  { file: 'mobile.png', study: 'tidewater', width: 390, height: 844, scale: 2, touch: true },
+  { file: 'mobile.png', study: 'isobar', width: 390, height: 844, scale: 2, touch: true },
+  {
+    file: 'mobile-motion.png',
+    study: 'free-fall',
+    width: 390,
+    height: 844,
+    scale: 2,
+    touch: true,
+    act: (page) => page.getByRole('tab', { name: 'Motion' }).click(),
+  },
 ];
 
 const server = await preview({ preview: { port: 4335, strictPort: true } });
-const browser = await chromium.launch();
+const browser = await chromium.launch(JSON.parse(process.env.MOIRE_LAUNCH ?? '{}'));
 await mkdir(FOLDER, { recursive: true });
 
-/** Open a study and wait until the artwork and all small pictures are drawn. */
-async function open(study, { width, height, scale = 1, touch = false }) {
+for (const { file, study, act, width, height, scale = 1, touch = false } of SHOTS) {
   const page = await browser.newPage({
     viewport: { width, height },
     deviceScaleFactor: scale,
@@ -24,42 +45,37 @@ async function open(study, { width, height, scale = 1, touch = false }) {
     isMobile: touch,
   });
   await page.goto(`${ADDRESS}#${study}`);
-  await page.locator('canvas[data-settled]').waitFor({ timeout: 60_000 });
-  await page.waitForFunction(
-    () => document.querySelectorAll('.picture:not([data-drawn])').length === 0,
+  const settled = page.locator('canvas[data-settled]');
+  await settled.waitFor({ timeout: 60_000 });
+  if (act) {
+    await act(page);
+    await page.waitForTimeout(600);
+    await settled.waitFor({ timeout: 60_000 });
+  } else {
+    const library = named(page, 'Library');
+    // On a tablet or phone the library is there already, or a tab of its own.
+    if ((await library.count()) && (await library.getAttribute('aria-expanded')) === 'false') {
+      await library.click();
+    }
+  }
+  // Pictures further down the library are only drawn when someone scrolls there.
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.picture:not([data-drawn])')].every((picture) => {
+      const { top, bottom, left, right } = picture.getBoundingClientRect();
+      const list = picture.closest('.shelf')?.getBoundingClientRect();
+      const above = Math.max(0, list?.top ?? 0);
+      const below = Math.min(innerHeight, list?.bottom ?? innerHeight);
+      const start = Math.max(0, list?.left ?? 0);
+      const end = Math.min(innerWidth, list?.right ?? innerWidth);
+      return bottom <= above || top >= below || right <= start || left >= end;
+    }),
   );
   await page.evaluate(() => document.fonts.ready);
-  return page;
-}
-
-for (const { file, study, ...device } of SHOTS) {
-  const page = await open(study, device);
+  await settled.waitFor({ timeout: 60_000 });
   await page.screenshot({ path: `${FOLDER}/${file}` });
+  console.log(`${FOLDER}/${file}`);
   await page.close();
 }
-
-// All studies on one sheet, without the controls.
-const page = await open('tidewater', { width: 960, height: 720 });
-const names = await page.locator('.study').allInnerTexts();
-const pictures = [];
-for (const name of names) {
-  await page.getByRole('button', { name, exact: true }).click();
-  await page.getByRole('button', { name: 'Hide controls' }).click();
-  await page.waitForTimeout(1200);
-  await page.locator('canvas[data-settled]').waitFor({ timeout: 60_000 });
-  const picture = await page.locator('.artwork').screenshot({
-    style: '.overlay, .status { visibility: hidden }',
-  });
-  pictures.push(picture.toString('base64'));
-  await page.getByRole('button', { name: 'Show controls' }).click();
-}
-await page.setViewportSize({ width: 1200, height: 900 });
-await page.setContent(`
-  <style>body { margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; background: #fff }
-  img { display: block; width: 100% }</style>
-  ${pictures.map((data) => `<img src="data:image/png;base64,${data}" alt="">`).join('')}`);
-await page.waitForFunction(() => [...document.images].every((image) => image.complete));
-await page.screenshot({ path: `${FOLDER}/artworks.png`, fullPage: true });
 
 await browser.close();
 await server.close();

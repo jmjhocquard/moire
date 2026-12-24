@@ -1,14 +1,16 @@
-import type {
-  Blend,
-  Composition,
-  Form,
-  FormKey,
-  FormKind,
-  Pattern,
-  PlateId,
-  PlateKey,
-  Tone,
+import {
+  type Blend,
+  type Composition,
+  type FinishKey,
+  type FormKey,
+  type FormKind,
+  type Pattern,
+  PLATE_IDS,
+  type PlateId,
+  type PlateKey,
+  type Tone,
 } from '../engine/composition';
+import { formKeys, plateKeys } from '../engine/controls';
 import type { Study } from '../engine/studies';
 
 export const FORM_NAMES: Record<FormKind, string> = {
@@ -20,6 +22,9 @@ export const FORM_NAMES: Record<FormKind, string> = {
   twist: 'Twist',
   ripple: 'Ripple',
   well: 'Well',
+  marble: 'Marble',
+  lattice: 'Lattice',
+  horizon: 'Horizon',
 };
 
 export const PATTERN_NAMES: Record<Pattern, string> = {
@@ -31,6 +36,13 @@ export const PATTERN_NAMES: Record<Pattern, string> = {
   frames: 'Frames',
   dots: 'Dots',
   checks: 'Checks',
+  rosette: 'Rosette',
+  contours: 'Contours',
+  labyrinth: 'Labyrinth',
+  crystal: 'Crystal',
+  needles: 'Needles',
+  cubes: 'Cubes',
+  tunnel: 'Tunnel',
 };
 
 export const BLEND_NAMES: Record<Blend, string> = {
@@ -48,79 +60,143 @@ export interface Field<K extends string> {
   unit?: string;
 }
 
+type Labels<K extends string> = Partial<Record<K, [label: string, unit?: string]>>;
+
 /** The same numbers mean something different to each form, so they are named for what they do. */
-export const FORM_FIELDS: Record<FormKind, Field<FormKey>[]> = {
-  flat: [],
-  wave: [
-    { key: 'amount', label: 'Height', unit: '%' },
-    { key: 'size', label: 'Length' },
-    { key: 'detail', label: 'Squeeze', unit: '%' },
-    { key: 'turn', label: 'Direction', unit: '°' },
-  ],
-  silk: [
-    { key: 'amount', label: 'Depth', unit: '%' },
-    { key: 'size', label: 'Scale' },
-    { key: 'detail', label: 'Crumple', unit: '%' },
-    { key: 'turn', label: 'Direction', unit: '°' },
-  ],
-  lens: [
-    { key: 'amount', label: 'Bulge', unit: '%' },
-    { key: 'size', label: 'Radius' },
-    { key: 'detail', label: 'Spheres' },
-    { key: 'turn', label: 'Light', unit: '°' },
-  ],
-  fold: [
-    { key: 'amount', label: 'Depth', unit: '%' },
-    { key: 'size', label: 'Width' },
-    { key: 'detail', label: 'Creases' },
-    { key: 'turn', label: 'Direction', unit: '°' },
-  ],
-  twist: [
-    { key: 'amount', label: 'Twist', unit: '%' },
-    { key: 'size', label: 'Reach' },
-    { key: 'detail', label: 'Whirls' },
-  ],
-  ripple: [
-    { key: 'amount', label: 'Height', unit: '%' },
-    { key: 'size', label: 'Length' },
-    { key: 'detail', label: 'Sources' },
-  ],
-  well: [
-    { key: 'amount', label: 'Depth', unit: '%' },
-    { key: 'size', label: 'Reach' },
-    { key: 'detail', label: 'Wells' },
-  ],
-};
-
-/** Sensible starting values when a form is chosen, since a percentage or count may not carry over. */
-export const FORM_DEFAULTS: Record<FormKind, Partial<Form>> = {
+const FORM_LABELS: Record<FormKind, Labels<FormKey>> = {
   flat: {},
-  wave: { amount: 75, size: 640, detail: 70, turn: 0 },
-  silk: { amount: 40, size: 1000, detail: 60, turn: 0 },
-  lens: { amount: 90, size: 380, detail: 1, turn: -130 },
-  fold: { amount: 85, size: 100, detail: 2, turn: 0 },
-  twist: { amount: 50, size: 480, detail: 1 },
-  ripple: { amount: 65, size: 250, detail: 2 },
-  well: { amount: 90, size: 260, detail: 1 },
+  wave: {
+    amount: ['Height', '%'],
+    size: ['Length'],
+    detail: ['Squeeze', '%'],
+    turn: ['Direction', '°'],
+  },
+  silk: {
+    amount: ['Depth', '%'],
+    size: ['Scale'],
+    detail: ['Crumple', '%'],
+    turn: ['Direction', '°'],
+  },
+  lens: { amount: ['Bulge', '%'], size: ['Radius'], detail: ['Spheres'], turn: ['Light', '°'] },
+  fold: { amount: ['Depth', '%'], size: ['Width'], detail: ['Creases'], turn: ['Direction', '°'] },
+  twist: { amount: ['Twist', '%'], size: ['Reach'], detail: ['Whirls'] },
+  ripple: { amount: ['Height', '%'], size: ['Length'], detail: ['Sources'] },
+  well: { amount: ['Depth', '%'], size: ['Reach'], detail: ['Wells'] },
+  marble: {
+    amount: ['Depth', '%'],
+    size: ['Scale'],
+    detail: ['Curl', '%'],
+    turn: ['Direction', '°'],
+  },
+  lattice: {
+    amount: ['Height', '%'],
+    size: ['Length'],
+    detail: ['Directions'],
+    turn: ['Direction', '°'],
+  },
+  horizon: { amount: ['Depth', '%'], size: ['Softness'], turn: ['Tilt', '°'] },
 };
 
-/** Whether the seed changes anything: it places bodies and shapes silk. */
-export const usesSeed = ({ kind, detail }: Form) =>
-  kind === 'silk' || (kind !== 'flat' && kind !== 'wave' && detail > 1);
+/** For a position, and for a track that waits for a form with its setting. */
+const OTHER_LABELS: Record<FormKey, [label: string, unit?: string]> = {
+  amount: ['Strength', '%'],
+  size: ['Size'],
+  turn: ['Direction', '°'],
+  detail: ['Detail'],
+  x: ['Position x'],
+  y: ['Position y'],
+};
 
-export function plateFields(id: PlateId, pattern: Pattern): Field<PlateKey>[] {
-  const fields: Field<PlateKey>[] = [
-    { key: 'pitch', label: id === 'a' ? 'Spacing' : 'Spacing of A', unit: id === 'a' ? '' : '%' },
-    { key: 'angle', label: 'Angle', unit: '°' },
-    { key: 'weight', label: 'Weight', unit: '%' },
-    { key: 'follow', label: 'Follow form', unit: '%' },
-    { key: 'swell', label: 'Swell', unit: '%' },
-  ];
-  return pattern === 'rings' ? fields.filter(({ key }) => key !== 'angle') : fields;
+export const formField = (kind: FormKind, key: FormKey): Field<FormKey> => {
+  const [label, unit = ''] = FORM_LABELS[kind][key] ?? OTHER_LABELS[key];
+  return { key, label, unit };
+};
+
+/** The sliders of the form that change this artwork. Its position has its own row. */
+export const formFields = (composition: Composition): Field<FormKey>[] =>
+  formKeys(composition)
+    .filter((key) => key !== 'x' && key !== 'y')
+    .map((key) => formField(composition.form.kind, key));
+
+const PLATE_LABELS: Record<PlateKey, [label: string, unit?: string]> = {
+  pitch: ['Spacing'],
+  angle: ['Angle', '°'],
+  weight: ['Weight', '%'],
+  follow: ['Follow form', '%'],
+  swell: ['Swell', '%'],
+  count: ['Count'],
+  depth: ['Depth', '%'],
+  grade: ['Gradient', '%'],
+  phase: ['Phase', '%'],
+  x: ['Position x'],
+  y: ['Position y'],
+};
+
+const PATTERN_LABELS: Partial<Record<Pattern, Labels<PlateKey>>> = {
+  chevrons: { count: ['Zigzag'], depth: ['Steepness', '%'] },
+  spiral: { count: ['Arms'] },
+  rays: { count: ['Rays'] },
+  frames: { count: ['Sides'] },
+  rosette: { count: ['Petals'], depth: ['Petal depth', '%'] },
+  contours: { count: ['Levels'] },
+  labyrinth: { count: ['Bands'] },
+  crystal: { count: ['Symmetry'], depth: ['Bands'] },
+  needles: { depth: ['Length', '%'], weight: ['Thickness', '%'] },
+  tunnel: { count: ['Sectors'], phase: ['Travel', '%'] },
+};
+
+export function plateField(id: PlateId, pattern: Pattern, key: PlateKey): Field<PlateKey> {
+  if (key === 'pitch' && id !== 'a') return { key, label: 'Spacing of A', unit: '%' };
+  const [label, unit = ''] = PATTERN_LABELS[pattern]?.[key] ?? PLATE_LABELS[key];
+  return { key, label, unit };
 }
 
-export const titleOf = (study: Study | null, { seed }: Composition) =>
-  study ? study.name : `No. ${seed}`;
+/** The sliders of a plate that change this artwork. Its position has its own row. */
+export const plateFields = (id: PlateId, composition: Composition): Field<PlateKey>[] =>
+  plateKeys(id, composition)
+    .filter((key) => key !== 'x' && key !== 'y')
+    .map((key) => plateField(id, composition[id].pattern, key));
+
+export const FINISH_FIELDS: Field<FinishKey>[] = [
+  { key: 'zoom', label: 'Zoom', unit: '%' },
+  { key: 'turn', label: 'Turn', unit: '°' },
+  { key: 'mirror', label: 'Mirrors' },
+  { key: 'split', label: 'Color split', unit: '%' },
+  { key: 'grain', label: 'Grain', unit: '%' },
+];
+
+/** A setting by its path in the timeline, for example "Plate B ink 2". */
+export function pathName(path: string, composition: Composition): string {
+  if (path === 'moment') return 'Moment of the form';
+  if (path === 'ground') return 'Background';
+  const [group = '', key = '', index] = path.split('.');
+  const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+  if (group === 'form') {
+    return `Form ${lower(formField(composition.form.kind, key as FormKey).label)}`;
+  }
+  if (group === 'finish') {
+    const label = FINISH_FIELDS.find((field) => field.key === key)?.label ?? key;
+    return key === 'zoom' || key === 'turn' ? `Picture ${lower(label)}` : label;
+  }
+  const plate = `Plate ${group.toUpperCase()}`;
+  if (key === 'ink') return `${plate} ink ${Number(index) + 1}`;
+  const { pattern } = composition[group as PlateId];
+  return `${plate} ${lower(plateField(group as PlateId, pattern, key as PlateKey).label)}`;
+}
+
+export function pathUnit(path: string, composition: Composition): string {
+  const [group = '', key = ''] = path.split('.');
+  if (group === 'form') return formField(composition.form.kind, key as FormKey).unit ?? '';
+  if (group === 'finish') return FINISH_FIELDS.find((field) => field.key === key)?.unit ?? '';
+  if (!key) return '';
+  return (
+    plateField(group as PlateId, composition[group as PlateId].pattern, key as PlateKey).unit ?? ''
+  );
+}
+
+/** `own` is the name someone gave the artwork when they kept it. */
+export const titleOf = (study: Study | null, own: string | undefined, { seed }: Composition) =>
+  study?.name ?? own ?? `No. ${seed}`;
 
 /** A study's own note only fits while the study is untouched. */
 export function noteOf(study: Study | null, composition: Composition, isEdited: boolean): string {
@@ -138,16 +214,20 @@ const SHAPED_BY: Record<FormKind, string> = {
   twist: 'twisted',
   ripple: 'crossed by ripples',
   well: 'falling into a well',
+  marble: 'swirled like marble',
+  lattice: 'raised into a lattice',
+  horizon: 'stretching to a horizon',
 };
 
 /** The composition in a few words, for people who cannot see it. */
-export function describeArtwork({ a, b, form }: Composition): string {
-  const on = [b, a].filter((plate) => plate.on);
-  if (on.length === 0) return 'an empty sheet';
-  const names = on.map((plate) => PATTERN_NAMES[plate.pattern].toLowerCase());
-  const [top, below] = names;
-  const subject = below ? `${top} over ${below === top ? 'more ' : ''}${below}` : top;
-  return `${subject}, ${SHAPED_BY[form.kind]}`;
+export function describeArtwork(composition: Composition): string {
+  const names = PLATE_IDS.filter((id) => composition[id].on)
+    .map((id) => PATTERN_NAMES[composition[id].pattern].toLowerCase())
+    .reverse();
+  if (names.length === 0) return 'an empty sheet';
+  const words = names.map((name, i) => (name === names[i - 1] ? `more ${name}` : name));
+  const mirrored = composition.finish.mirror ? ', mirrored' : '';
+  return `${words.join(' over ')}, ${SHAPED_BY[composition.form.kind]}${mirrored}`;
 }
 
 export function fileStem(study: Study | null, seed: number, edited: boolean): string {

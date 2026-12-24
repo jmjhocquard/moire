@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 interface ChoiceProps<T extends string> {
   label: string;
   value: T;
-  options: readonly { value: T; label: string; picture?: ReactNode }[];
+  /** `short` is shown in place of the label where there is little room. */
+  options: readonly { value: T; label: string; short?: string; picture?: ReactNode }[];
   onChange(value: T): void;
 }
 
@@ -27,7 +28,7 @@ export function Choice<T extends string>({ label, value, options, onChange }: Ch
           aria-label={option.label}
         >
           {option.picture}
-          <span className="option-name">{option.label}</span>
+          <span className="option-name">{option.short ?? option.label}</span>
         </Radio.Root>
       ))}
     </RadioGroup>

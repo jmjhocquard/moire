@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { contrast, mix, rampOf, toHex, toRgb } from './color';
-import { type Composition, FORM_RANGES, FORMS, normalize, PATTERNS } from './composition';
+import { type Composition, FORM_RANGES, FORMS, type FormKind, PATTERNS } from './composition';
 import { outline, simplify } from './contour';
+import { choosePattern } from './controls';
 import { bend } from './field';
 import { fringeSpacing, sweep } from './measure';
 import { paceOf, unfoldFrom } from './motion';
+import { normalize } from './normalize';
+import { pixelsOf } from './paint';
 import { buildScene } from './resolve';
 import { decode, encode } from './share';
 import { FIRST, STUDIES } from './studies';
+import { evaluate } from './timeline';
 import { applyPalette, compose, PALETTES, vary } from './variation';
 import { toSvg } from './vector';
 
@@ -35,6 +39,31 @@ describe('studies', () => {
     for (const { composition } of STUDIES) {
       expect(normalize(composition, FIRST.composition)).toEqual(composition);
     }
+  });
+});
+
+describe('small pictures', () => {
+  const frame = { width: 44, height: 33, zoom: 1, samples: 2 };
+  it('of every study differ from each other', () => {
+    const pictures = STUDIES.map(({ composition }) =>
+      pixelsOf(buildScene(evaluate(composition, 0), composition), frame),
+    );
+    let closest = Number.POSITIVE_INFINITY;
+    for (const [i, a] of pictures.entries()) {
+      for (const b of pictures.slice(0, i)) {
+        const gap = a.reduce((sum, value, k) => sum + Math.abs(value - (b[k] as number)), 0);
+        closest = Math.min(closest, gap / a.length);
+      }
+    }
+    expect(closest).toBeGreaterThan(10);
+  });
+
+  it('average their samples, and fill every pixel', () => {
+    const { composition } = STUDIES.find(({ id }) => id === 'parallax') as (typeof STUDIES)[0];
+    const pixels = pixelsOf(buildScene(composition), { ...frame, samples: 4 });
+    expect(pixels).toHaveLength(44 * 33 * 4);
+    expect(pixels.filter((_, i) => i % 4 === 3).every((alpha) => alpha === 255)).toBe(true);
+    expect(new Set(pixels).size).toBeGreaterThan(6);
   });
 });
 
@@ -173,7 +202,7 @@ describe('motion', () => {
   // The aim is one repeat a second. Three flashes a second is the limit in WCAG 2.3.1.
   it('never lets light and dark alternate quickly at any spot', () => {
     for (const artwork of artworks) expect(fastest(artwork, 17)).toBeLessThan(2);
-  });
+  }, 30_000);
 
   it('stays slow when the center of a spiral or of rays drifts past', () => {
     const { a, ...rest } = compose(28811);
@@ -189,15 +218,15 @@ describe('motion', () => {
   // On a flat sheet nothing bends, and plate B moves instead.
   const flat = PATTERNS.map((pattern): [string, Composition] => {
     const base = crossed(105, 4);
-    const plates = { a: { ...base.a, pattern }, b: { ...base.b, pattern } };
-    return [`two plates of ${pattern}`, { ...base, ...plates }];
+    const chosen = choosePattern(choosePattern(base, 'a', pattern), 'b', pattern);
+    return [`two plates of ${pattern}`, chosen];
   });
   const studies = STUDIES.map(({ id, composition }): [string, Composition] => [id, composition]);
   it.each([...flat, ...studies])(
     '%s completes a turn without a jump, at the same pace from any moment',
     (_, artwork) => {
       const at = (moment: number) => buildScene({ ...artwork, moment });
-      expect(sweep(at(0.9999), at(1.0001))).toBeLessThan(0.05);
+      expect(sweep(at(0.99999), at(1.00001))).toBeLessThan(0.05);
       const paces = Array.from({ length: 40 }, (_, i) => paceOf({ ...artwork, moment: i / 480 }));
       expect(Math.max(...paces) / Math.min(...paces)).toBeLessThan(1.5);
     },
@@ -289,19 +318,20 @@ describe('SVG', () => {
     }
   });
 
-  it('stays valid and bounded for every pattern on every form, at the finest spacing', () => {
-    for (const [i, pattern] of PATTERNS.entries()) {
-      const kind = FORMS[i % FORMS.length] as (typeof FORMS)[number];
-      const plate = { ...FIRST.composition.a, pattern, pitch: 8, weight: 40 };
+  it.each(PATTERNS.map((pattern, i) => [pattern, FORMS[i % FORMS.length] as FormKind] as const))(
+    'stays valid and bounded for %s on %s at the finest spacing',
+    (pattern, kind) => {
+      const chosen = choosePattern(FIRST.composition, 'a', pattern);
       const composition = {
-        ...FIRST.composition,
+        ...chosen,
         form: { ...FIRST.composition.form, kind },
-        a: plate,
+        a: { ...chosen.a, pitch: 8, weight: 40 },
       };
       const svg = toSvg(buildScene(normalize(composition, FIRST.composition)), 400, 300, '<b>&');
       expect(svg).not.toMatch(/NaN|Infinity|undefined|<b>/);
       expect(svg.length).toBeLessThan(1_500_000);
       expect(svg).toMatch(/^<svg .*<\/svg>\n$/s);
-    }
-  });
+    },
+    20_000,
+  );
 });

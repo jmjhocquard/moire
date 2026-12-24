@@ -1,4 +1,5 @@
-import type { Composition, Form, Plate } from './composition';
+import type { Composition, Finish, Form, Plate } from './composition';
+import type { Ease, Key, Mode, Motion, Shape, Track, Value } from './timeline';
 
 export interface Study {
   id: string;
@@ -17,12 +18,17 @@ const PLATE: Plate = {
   weight: 50,
   follow: 100,
   swell: 0,
+  count: 0,
+  depth: 0,
+  grade: 0,
+  phase: 0,
   x: 0,
   y: 0,
   inks: ['#111111'],
   tone: 'turns',
   blend: 'cover',
 };
+export const WHOLE: Finish = { mirror: 0, split: 0, grain: 0, zoom: 100, turn: 0 };
 const BACK: Plate = { ...PLATE, pitch: 100, on: false };
 
 function study(
@@ -33,7 +39,10 @@ function study(
   form: Partial<Form>,
   a: Partial<Plate>,
   b?: Partial<Plate>,
+  rest: { c?: Partial<Plate>; finish?: Partial<Finish>; motion?: Motion } = {},
 ): Study {
+  const over = (plate?: Partial<Plate>): Plate =>
+    plate ? { ...BACK, on: true, ...plate } : { ...BACK, inks: a.inks ?? PLATE.inks };
   return {
     id: name.toLowerCase().replace(/[^a-z]+/g, '-'),
     name,
@@ -43,11 +52,38 @@ function study(
       ground,
       form: { ...FORM, ...form },
       a: { ...PLATE, ...a },
-      b: b ? { ...BACK, on: true, ...b } : { ...BACK, inks: a.inks ?? PLATE.inks },
+      b: over(b),
+      c: over(rest.c),
+      finish: { ...WHOLE, ...rest.finish },
       moment: 0,
+      motion: rest.motion ?? null,
     },
   };
 }
+
+/** A track that swings between two values, or runs from one to the other with `saw`. */
+const wave = (path: string, low: Value, high: Value, shape: Shape = 'sine', offset = 0): Track => ({
+  path,
+  on: true,
+  offset,
+  keys: [],
+  wave: { shape, low, high, cycles: 1 },
+});
+const EASE: Ease = [0.45, 0, 0.2, 1];
+const keys = (path: string, stops: [at: number, value: Value][], offset = 0): Track => ({
+  path,
+  on: true,
+  offset,
+  keys: stops.map(([at, value]): Key => ({ at, value, ease: EASE })),
+  wave: null,
+});
+const motion = (duration: number, tracks: Track[], mode: Mode = 'loop'): Motion => ({
+  duration,
+  mode,
+  speed: 100,
+  reverse: false,
+  tracks,
+});
 
 export const STUDIES: Study[] = [
   study(
@@ -103,6 +139,7 @@ export const STUDIES: Study[] = [
     { kind: 'twist', amount: 46, size: 540, detail: 1 },
     {
       pattern: 'frames',
+      count: 4,
       pitch: 36,
       angle: 14,
       weight: 100,
@@ -145,8 +182,8 @@ export const STUDIES: Study[] = [
     '#ffffff',
     7,
     { kind: 'twist', amount: 38, size: 420, detail: 1 },
-    { pattern: 'rays', pitch: 36, follow: -100, inks: ['#000000'] },
-    { pattern: 'rays', follow: 100, inks: ['#ffffff'], blend: 'invert' },
+    { pattern: 'rays', pitch: 36, count: 67, follow: -100, inks: ['#000000'] },
+    { pattern: 'rays', count: 67, follow: 100, inks: ['#ffffff'], blend: 'invert' },
   ),
   study(
     'Night side',
@@ -186,7 +223,13 @@ export const STUDIES: Study[] = [
     '#f6efe0',
     7,
     { kind: 'twist', amount: 85, size: 460, detail: 1 },
-    { pattern: 'rays', pitch: 44, weight: 100, inks: ['#f04a23', '#f7b32b', '#0a7e8c', '#152a4e'] },
+    {
+      pattern: 'rays',
+      pitch: 44,
+      count: 56,
+      weight: 100,
+      inks: ['#f04a23', '#f7b32b', '#0a7e8c', '#152a4e'],
+    },
   ),
   study(
     'Phosphor',
@@ -235,6 +278,8 @@ export const STUDIES: Study[] = [
     { kind: 'silk', amount: 42, size: 1100, detail: 50 },
     {
       pattern: 'chevrons',
+      count: 9,
+      depth: 100,
       pitch: 34,
       angle: 90,
       weight: 100,
@@ -270,6 +315,503 @@ export const STUDIES: Study[] = [
       tone: 'form',
     },
   ),
+  study(
+    'Isobar',
+    'Level lines of a hidden landscape, in five inks from valley to peak.',
+    '#f7f1e3',
+    31,
+    { kind: 'silk', amount: 40, size: 1150, detail: 80 },
+    {
+      pattern: 'contours',
+      count: 44,
+      weight: 62,
+      inks: ['#1b2a6b', '#1c8c8c', '#e9a820', '#e4572e', '#8d1c3d'],
+      tone: 'form',
+    },
+  ),
+  study(
+    'Agate',
+    'The bands of a cut stone, solid from edge to edge.',
+    '#2a0f2e',
+    44,
+    { kind: 'marble', amount: 60, size: 1500, detail: 72, turn: 30 },
+    {
+      pattern: 'contours',
+      count: 30,
+      weight: 100,
+      inks: ['#2a0f2e', '#b3335a', '#f28f6b', '#fbe3c0', '#3a7d8c'],
+    },
+  ),
+  study(
+    'Two tides',
+    'Two sets of level lines, one level apart, printed over each other.',
+    '#ffffff',
+    5,
+    { kind: 'lattice', amount: 50, size: 460, detail: 3, turn: 15 },
+    { pattern: 'contours', count: 34, weight: 50, inks: ['#ff4d6d'], blend: 'overprint' },
+    { pattern: 'contours', count: 38, weight: 50, inks: ['#1273eb'], blend: 'overprint' },
+  ),
+  study(
+    'Coral',
+    'A labyrinth that grows from spots to walls where the ground rises.',
+    '#ffe9d6',
+    19,
+    { kind: 'silk', amount: 22, size: 1300, detail: 45 },
+    { pattern: 'labyrinth', pitch: 46, count: 1, weight: 50, swell: 46, inks: ['#e2413b'] },
+  ),
+  study(
+    'Undergrowth',
+    'A labyrinth in nested bands, bent around one sphere.',
+    '#0d2b22',
+    52,
+    { kind: 'lens', amount: 88, size: 390, detail: 1, x: 90, y: -10 },
+    {
+      pattern: 'labyrinth',
+      pitch: 120,
+      count: 7,
+      weight: 100,
+      inks: ['#0d2b22', '#1f6f4a', '#9bd16a', '#f3f7c9'],
+    },
+  ),
+  study(
+    'Fivefold',
+    'A pattern that never repeats, with five directions that all look alike.',
+    '#fff4e0',
+    7,
+    { kind: 'flat' },
+    {
+      pattern: 'crystal',
+      pitch: 96,
+      count: 5,
+      depth: 6,
+      weight: 100,
+      inks: ['#14213d', '#fca311', '#fff4e0', '#d62246'],
+    },
+  ),
+  study(
+    'Snow glass',
+    'A twelvefold crystal seen through itself, a few degrees apart.',
+    '#071a3d',
+    7,
+    { kind: 'flat' },
+    {
+      pattern: 'crystal',
+      pitch: 104,
+      count: 6,
+      depth: 2,
+      weight: 40,
+      inks: ['#7fd8ff'],
+      blend: 'light',
+    },
+    {
+      pattern: 'crystal',
+      count: 6,
+      depth: 2,
+      weight: 40,
+      angle: 5,
+      inks: ['#ff6fae'],
+      blend: 'light',
+    },
+  ),
+  study(
+    'Guilloche',
+    'Two rosettes with eleven and twelve petals, as on a banknote.',
+    '#eef5ea',
+    7,
+    { kind: 'flat' },
+    { pattern: 'rosette', pitch: 34, count: 11, depth: 14, weight: 22, inks: ['#009b6e'] },
+    {
+      pattern: 'rosette',
+      pitch: 96,
+      count: 12,
+      depth: 14,
+      weight: 22,
+      inks: ['#f0147a'],
+      blend: 'overprint',
+    },
+  ),
+  study(
+    'Dahlia',
+    'A flower of solid petals, wound around its center.',
+    '#fff1e6',
+    7,
+    { kind: 'twist', amount: 34, size: 620, detail: 1 },
+    {
+      pattern: 'rosette',
+      pitch: 34,
+      count: 9,
+      depth: 24,
+      weight: 100,
+      grade: -30,
+      inks: ['#5f0f40', '#9a031e', '#fb8b24', '#ffd9a0', '#0f4c5c'],
+    },
+  ),
+  study(
+    'Magnetic north',
+    'Needles that lean with the height of the ground beneath them.',
+    '#f2ede1',
+    27,
+    { kind: 'silk', amount: 18, size: 900, detail: 40 },
+    {
+      pattern: 'needles',
+      pitch: 34,
+      weight: 34,
+      depth: 96,
+      inks: ['#12355b', '#d72638', '#f49d37'],
+      tone: 'form',
+    },
+  ),
+  study(
+    'Starlings',
+    'A flock of short strokes, drawn into a whirl.',
+    '#0f0f14',
+    15,
+    { kind: 'marble', amount: 30, size: 1300, detail: 55 },
+    {
+      pattern: 'needles',
+      pitch: 24,
+      weight: 40,
+      depth: 70,
+      swell: 26,
+      inks: ['#5b5bff', '#ff5d8f', '#ffe45e'],
+      tone: 'form',
+    },
+  ),
+  study(
+    'Tumbling blocks',
+    'Three faces of one cube, repeated until floor and wall change places.',
+    '#1d1a31',
+    9,
+    { kind: 'silk', amount: 24, size: 1300, detail: 40 },
+    { pattern: 'cubes', pitch: 92, weight: 100, inks: ['#f7e3af', '#e08e45', '#7a2e4d'] },
+  ),
+  study(
+    'Honeycomb city',
+    'Blocks pushed up from below by three waves.',
+    '#fafafa',
+    9,
+    { kind: 'lattice', amount: 38, size: 620, detail: 3 },
+    { pattern: 'cubes', pitch: 64, weight: 100, inks: ['#35d0ba', '#ffb400', '#d92027'] },
+  ),
+  study(
+    'Vanishing point',
+    'A checkerboard floor and its ceiling meet far away.',
+    '#fff6e9',
+    7,
+    { kind: 'horizon', amount: 100, size: 100 },
+    {
+      pattern: 'checks',
+      pitch: 110,
+      weight: 100,
+      inks: ['#101935', '#564787', '#db5461'],
+      tone: 'form',
+    },
+  ),
+  study(
+    'Night drive',
+    'A tunnel of tiles, opened out along the horizon.',
+    '#0a0a23',
+    7,
+    { kind: 'horizon', amount: 78, size: 300 },
+    {
+      pattern: 'tunnel',
+      count: 40,
+      weight: 90,
+      inks: ['#ff2e63', '#ffb86b', '#7a5cff', '#08d9d6'],
+      tone: 'form',
+    },
+  ),
+  study(
+    'Rose window',
+    'One wedge of marble, mirrored sixteen times.',
+    '#14062e',
+    63,
+    { kind: 'marble', amount: 70, size: 1100, detail: 80, x: 120, y: -60 },
+    {
+      pattern: 'contours',
+      count: 26,
+      weight: 100,
+      inks: ['#ffba49', '#20a4f3', '#14062e', '#5a189a', '#ff4d6d'],
+    },
+    undefined,
+    { finish: { mirror: 8 } },
+  ),
+  study(
+    'Persian star',
+    'Checks bent by waves and mirrored six times.',
+    '#fdf0d5',
+    12,
+    { kind: 'lattice', amount: 72, size: 520, detail: 5, x: 60 },
+    {
+      pattern: 'checks',
+      pitch: 62,
+      weight: 100,
+      inks: ['#003049', '#c1121f', '#669bbc'],
+      tone: 'form',
+    },
+    undefined,
+    { finish: { mirror: 6 } },
+  ),
+  study(
+    'Prism',
+    'White rings with red, green and blue printed a little apart.',
+    '#000000',
+    7,
+    { kind: 'silk', amount: 22, size: 1200, detail: 50 },
+    { pattern: 'rings', pitch: 44, weight: 46, inks: ['#ffffff'], x: -60 },
+    undefined,
+    { finish: { split: 62 } },
+  ),
+  study(
+    'Signal lost',
+    'White lines over a sphere, their colors out of register.',
+    '#050505',
+    7,
+    { kind: 'lens', amount: 92, size: 400, detail: 2, x: -120 },
+    { pattern: 'lines', pitch: 30, angle: 12, weight: 52, inks: ['#ffffff'] },
+    undefined,
+    { finish: { split: 34 } },
+  ),
+  study(
+    'Four color',
+    'Three halftone screens at the angles that printers use.',
+    '#fffdf5',
+    22,
+    { kind: 'silk', amount: 0, size: 1000, detail: 60 },
+    {
+      pattern: 'dots',
+      pitch: 22,
+      angle: 15,
+      weight: 66,
+      swell: 60,
+      inks: ['#00a6ed'],
+      blend: 'overprint',
+    },
+    { pattern: 'dots', angle: 30, weight: 62, swell: -58, inks: ['#f6218b'], blend: 'overprint' },
+    {
+      c: {
+        pattern: 'dots',
+        angle: 60,
+        weight: 60,
+        swell: 34,
+        inks: ['#ffd500'],
+        blend: 'overprint',
+      },
+      finish: { grain: 22 },
+    },
+  ),
+  study(
+    'Riso print',
+    'Two spot inks, worn thin, with dots that take over from checks.',
+    '#f6f0e2',
+    14,
+    { kind: 'well', amount: -70, size: 300, detail: 1, x: -140, y: 60 },
+    { pattern: 'checks', pitch: 48, angle: 20, weight: 100, inks: ['#ff665e'], blend: 'overprint' },
+    {
+      pattern: 'dots',
+      pitch: 70,
+      angle: 25,
+      weight: 30,
+      swell: 60,
+      inks: ['#0074a2'],
+      blend: 'overprint',
+    },
+    { finish: { grain: 48 } },
+  ),
+  study(
+    'Movement',
+    'A flat grid that closes up towards its edges, and seems to roll away.',
+    '#fafafa',
+    7,
+    { kind: 'flat' },
+    { pattern: 'checks', pitch: 66, weight: 100, grade: 82, inks: ['#0a0a0a'] },
+  ),
+  study(
+    'Zone plate',
+    'Rings that crowd together outwards, cut by a copy of themselves.',
+    '#f7c600',
+    7,
+    { kind: 'flat' },
+    { pattern: 'rings', pitch: 30, grade: 100, x: -110, weight: 60, inks: ['#101010'] },
+    { pattern: 'rings', grade: 100, x: 110, weight: 50, inks: ['#f7c600'] },
+  ),
+  study(
+    'Whirlpool',
+    'Two spirals wound against each other.',
+    '#ffffff',
+    7,
+    { kind: 'flat' },
+    { pattern: 'spiral', pitch: 44, count: 28, weight: 50, inks: ['#00a7c4'], blend: 'overprint' },
+    { pattern: 'spiral', count: -28, weight: 50, inks: ['#ff4d2e'], blend: 'overprint' },
+  ),
+  study(
+    'Free fall',
+    'Tiles drop towards a center that they never reach.',
+    '#0b0b12',
+    7,
+    { kind: 'twist', amount: 24, size: 760, detail: 1 },
+    { pattern: 'tunnel', count: 28, weight: 92, inks: ['#f3f0e6', '#ff4a1c', '#2b3cff'] },
+    undefined,
+    { motion: motion(8, [wave('a.phase', 100, 0, 'saw'), wave('form.amount', 6, 34)]) },
+  ),
+  study(
+    'Lockstep',
+    'One set of rings circles another. The fringes between them do the traveling.',
+    '#f3efe4',
+    7,
+    { kind: 'flat' },
+    { pattern: 'rings', pitch: 24, weight: 50, inks: ['#101014'] },
+    { pattern: 'rings', weight: 50, inks: ['#f3efe4'], blend: 'invert' },
+    { motion: motion(12, [wave('b.x', -84, 84), wave('b.y', -84, 84, 'sine', 0.25)]) },
+  ),
+  study(
+    'Lodestone',
+    'A whirl wanders beneath the needles, and they lean as it passes.',
+    '#f0ebdd',
+    7,
+    { kind: 'twist', amount: 42, size: 760, detail: 1 },
+    {
+      pattern: 'needles',
+      pitch: 46,
+      angle: 90,
+      weight: 34,
+      depth: 96,
+      inks: ['#d7263d', '#1b1b1e', '#1b1b1e'],
+      tone: 'form',
+    },
+    undefined,
+    { motion: motion(14, [wave('form.x', -260, 260), wave('form.y', -150, 150, 'sine', 0.25)]) },
+  ),
+  study(
+    'Turning glass',
+    'A kaleidoscope with marble inside, turned a little and back.',
+    '#fff3dc',
+    63,
+    { kind: 'marble', amount: 62, size: 1200, detail: 70, x: 120, y: -60 },
+    {
+      pattern: 'contours',
+      count: 18,
+      weight: 100,
+      inks: ['#2a9d8f', '#fff3dc', '#e63946', '#1d3557', '#f4a261'],
+    },
+    undefined,
+    {
+      finish: { mirror: 5 },
+      motion: motion(30, [wave('moment', 0, 0.1), wave('form.turn', -8, 8, 'sine', 0.25)]),
+    },
+  ),
+  study(
+    'Origami',
+    'A flat checkerboard folds, rests and lies down again.',
+    '#0b1f3a',
+    5,
+    { kind: 'fold', amount: 78, size: 130, detail: 4, turn: -28 },
+    {
+      pattern: 'checks',
+      pitch: 100,
+      weight: 100,
+      inks: ['#1f5f8b', '#5cc8c2', '#fdf6e3'],
+      tone: 'form',
+    },
+    undefined,
+    {
+      motion: motion(22, [
+        keys(
+          'form.amount',
+          [
+            [0, 0],
+            [0.42, 78],
+            [0.58, 78],
+          ],
+          0.5,
+        ),
+      ]),
+    },
+  ),
+  study(
+    'Metronome',
+    'Two sets of lines swing past each other, and wide bands sweep between them.',
+    '#ffffff',
+    7,
+    { kind: 'flat' },
+    { pitch: 24, angle: 90, weight: 50, inks: ['#ff4b33'], blend: 'overprint' },
+    { weight: 50, pitch: 104, inks: ['#00a2d3'], blend: 'overprint' },
+    { motion: motion(12, [wave('b.angle', -7, 7), wave('b.pitch', 101, 107, 'sine', 0.25)]) },
+  ),
+  study(
+    'Breathing room',
+    'Two dot screens take turns to swell and to shrink.',
+    '#fff7ea',
+    22,
+    { kind: 'lattice', amount: 34, size: 620, detail: 3 },
+    {
+      pattern: 'dots',
+      pitch: 44,
+      angle: 15,
+      weight: 92,
+      swell: 30,
+      inks: ['#ff5964'],
+      blend: 'overprint',
+    },
+    { pattern: 'dots', angle: 30, weight: 30, swell: -30, inks: ['#1b9aaa'], blend: 'overprint' },
+    {
+      motion: motion(8, [
+        wave('a.weight', 34, 100, 'sine', 0.25),
+        wave('b.weight', 100, 34, 'sine', 0.25),
+      ]),
+    },
+  ),
+  study(
+    'Last light',
+    'A sun behind level lines goes down, and the sky with it.',
+    '#ffbe5c',
+    31,
+    { kind: 'lens', amount: 76, size: 400, detail: 1, turn: -90 },
+    {
+      pattern: 'lines',
+      pitch: 42,
+      weight: 62,
+      swell: -30,
+      inks: ['#7a1f3d', '#e4572e', '#fffbea'],
+      tone: 'form',
+    },
+    undefined,
+    {
+      motion: motion(40, [
+        wave('form.y', -60, 340),
+        keys('ground', [
+          [0, '#ffbe5c'],
+          [0.25, '#6d2a5c'],
+          [0.5, '#1b1036'],
+          [0.75, '#6d2a5c'],
+        ]),
+        wave('a.ink.0', '#7a1f3d', '#4b3aa8'),
+        wave('a.ink.1', '#e4572e', '#c23b6b'),
+      ]),
+    },
+  ),
 ];
 
 export const FIRST = STUDIES[0] as Study;
+
+export const CATEGORIES = [
+  'Lines',
+  'Circles',
+  'Shapes',
+  'Organic',
+  'Mirrored',
+  'Print',
+  'Moving',
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+/** The shelf of the library that a study stands on, from what it is made of. */
+export function categoryOf({ composition }: Study): Category {
+  const { motion, finish, a, b } = composition;
+  if (motion) return 'Moving';
+  if (finish.mirror) return 'Mirrored';
+  if (finish.split || finish.grain || (b.on && b.blend === 'overprint')) return 'Print';
+  if (['contours', 'labyrinth', 'crystal', 'needles'].includes(a.pattern)) return 'Organic';
+  if (['dots', 'checks', 'cubes', 'tunnel'].includes(a.pattern)) return 'Shapes';
+  return ['lines', 'chevrons'].includes(a.pattern) ? 'Lines' : 'Circles';
+}

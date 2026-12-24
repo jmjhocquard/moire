@@ -1,24 +1,47 @@
-import type { Composition } from './composition';
-import { bend, onPlate, type Point, phaseOf } from './field';
+import type { Composition, PlateId } from './composition';
+import { bend, onGrid, onPlate, type Point, phaseOf, reflect, turnsOf } from './field';
 import { buildScene, type Scene, type ScenePlate } from './resolve';
 
 const COLUMNS = 15;
 const ROWS = 11;
 
-function pointOn(scene: Scene, plate: ScenePlate, x: number, y: number): Point {
-  const bent = { x: 0, y: 0, height: 0 };
-  const point = { x: 0, y: 0 };
-  bend(scene, x, y, bent);
-  onPlate(plate, x, y, bent, point);
-  return point;
+interface Place extends Point {
+  height: number;
 }
 
-/** Which repeats a point falls on. Dots and checks repeat in two directions. */
+function placeOn(scene: Scene, plate: ScenePlate, x: number, y: number): Place {
+  const bent = { x: 0, y: 0, height: 0 };
+  const point = { x: 0, y: 0 };
+  reflect(scene, x, y, point);
+  const spot = { ...point };
+  bend(scene, spot.x, spot.y, bent);
+  onPlate(plate, spot.x, spot.y, bent, point);
+  return { ...point, height: bent.height };
+}
+
+/** Which repeats a point falls on. Separate shapes repeat in two directions. */
 function phases(scene: Scene, plate: ScenePlate, x: number, y: number): number[] {
-  const point = pointOn(scene, plate, x, y);
-  if (plate.pattern === 6) return [point.x, point.y];
-  if (plate.pattern === 7) return [(point.x + point.y) / 2, (point.x - point.y) / 2];
-  return [phaseOf(plate, point.x, point.y)];
+  const { x: px, y: py, height } = placeOn(scene, plate, x, y);
+  if (plate.pattern < 6 || (plate.pattern > 7 && plate.pattern < 12)) {
+    return [phaseOf(plate, px, py, height)];
+  }
+  const grid = { x: 0, y: 0 };
+  onGrid(plate, px, py, grid);
+  const diagonal = plate.pattern === 7 || plate.pattern === 14;
+  if (diagonal) return [(grid.x + grid.y) / 2, (grid.x - grid.y) / 2];
+  // The corners of cubes lie on three sets of lines.
+  if (plate.pattern === 13) return [(grid.y * 2) / 1.5, grid.x / 0.866 + grid.y / 1.5];
+  return [grid.x, grid.y];
+}
+
+/** After how many repeats a value of `phases` is back where it was, or 0. */
+const closesAfter = (plate: ScenePlate) =>
+  plate.pattern === 14 ? plate.count / 2 : Math.abs(turnsOf(plate));
+
+/** The step to a phase, without the jump where a circle closes. */
+function stepOf(plate: ScenePlate, change: number): number {
+  const turn = closesAfter(plate);
+  return turn ? change - turn * Math.round(change / turn) : change;
 }
 
 /** Points spread over the sheet, avoiding the exact center where rings and rays converge. */
@@ -30,16 +53,18 @@ function* spots(): Generator<[number, number]> {
   }
 }
 
-/** Phases jump by a whole number where rays and spirals close. */
-const wrapped = (change: number) => change - Math.round(change);
-
 /**
  * Typical distance between fringes, in units: the pace at which one plate gains a repeat on the
  * other. Null when one plate is hidden or the plates run in step.
  */
-export function fringeSpacing(composition: Composition): number | null {
+export function fringeSpacing(
+  composition: Composition,
+  first: PlateId = 'a',
+  second: PlateId = 'b',
+): number | null {
   const scene = buildScene(composition);
-  const [a, b] = scene.plates;
+  const a = scene.plates.find(({ id }) => id === first);
+  const b = scene.plates.find(({ id }) => id === second);
   if (!a || !b) return null;
   const step = 0.5;
   const found: number[] = [];
@@ -52,7 +77,7 @@ export function fringeSpacing(composition: Composition): number | null {
     a0.forEach((a00, i) => {
       b0.forEach((b00, j) => {
         const slope = (p: number[], q: number[], sign: number) =>
-          wrapped((p[i] as number) - a00) - sign * wrapped((q[j] as number) - b00);
+          stepOf(a, (p[i] as number) - a00) - sign * stepOf(b, (q[j] as number) - b00);
         for (const sign of [1, -1]) {
           slowest = Math.min(slowest, Math.hypot(slope(ax, bx, sign), slope(ay, by, sign)) / step);
         }
@@ -71,33 +96,57 @@ export function fringeSpacing(composition: Composition): number | null {
  * where they are finer than 0.1 degrees of view a side, or about 7 units a repeat.
  */
 const SPIRAL_EYE = 0.5;
+/** Many arms meet over a larger disc, still finer than the eye resolves as separate flashes. */
+const SPIRAL_CORE = 1 / 24;
 const FINE_RAYS = 7;
 
 function inEye(scene: Scene, plate: ScenePlate, x: number, y: number): boolean {
-  if (plate.pattern !== 3 && plate.pattern !== 4) return false;
-  const point = pointOn(scene, plate, x, y);
+  const turns = closesAfter(plate);
+  if (!turns) return false;
+  const point = placeOn(scene, plate, x, y);
   const reach = Math.hypot(point.x, point.y);
-  if (plate.pattern === 3) return reach < SPIRAL_EYE;
-  return reach * plate.pitch * Math.PI * 2 < FINE_RAYS * plate.arms;
+  if (plate.pattern === 3) return reach < Math.max(SPIRAL_EYE, turns * SPIRAL_CORE);
+  return reach * plate.pitch * scene.zoom * Math.PI * 2 < FINE_RAYS * turns;
 }
 
-/** The most repeats that pass any one spot, for either plate or their fringes, between two scenes. */
-export function sweep(from: Scene, to: Scene): number {
+/** Which repeats every plate shows at every spot, so that a scene is only worked out once. */
+export interface Mark {
+  plates: ScenePlate[];
+  spots: { found: number[]; inEye: boolean }[][];
+}
+
+export const markOf = (scene: Scene): Mark => ({
+  plates: scene.plates,
+  spots: Array.from(spots(), ([x, y]) =>
+    scene.plates.map((plate) => ({
+      found: phases(scene, plate, x, y),
+      inEye: inEye(scene, plate, x, y),
+    })),
+  ),
+});
+
+/** The most repeats that pass any one spot, for a plate or for its fringes, between two scenes. */
+export const sweep = (from: Scene, to: Scene) => sweepBetween(markOf(from), markOf(to));
+
+export function sweepBetween(from: Mark, to: Mark): number {
+  const partners = from.plates.map(({ id }) => to.plates.findIndex((plate) => plate.id === id));
   let most = 0;
-  for (const [x, y] of spots()) {
+  from.spots.forEach((before, spot) => {
+    const after = to.spots[spot] as Mark['spots'][number];
     const changes = from.plates.map((plate, i) => {
-      if (inEye(from, plate, x, y)) return [];
-      const before = phases(from, plate, x, y);
-      return phases(to, to.plates[i] as ScenePlate, x, y).map((after, k) => {
-        const change = after - (before[k] as number);
-        const turn = plate.pattern === 3 || plate.pattern === 4 ? plate.arms : 0;
-        return turn ? change - turn * Math.round(change / turn) : change;
-      });
+      const was = before[i];
+      const now = after[partners[i] as number];
+      if (!was || !now || was.inEye) return [];
+      return now.found.map((phase, k) => stepOf(plate, phase - (was.found[k] as number)));
     });
-    for (const change of changes.flat()) most = Math.max(most, Math.abs(change));
-    for (const a of changes[0] ?? []) {
-      for (const b of changes[1] ?? []) most = Math.max(most, Math.abs(a - b));
-    }
-  }
+    changes.forEach((own, i) => {
+      for (const a of own) {
+        most = Math.max(most, Math.abs(a));
+        for (const others of changes.slice(i + 1)) {
+          for (const b of others) most = Math.max(most, Math.abs(a - b));
+        }
+      }
+    });
+  });
   return most;
 }

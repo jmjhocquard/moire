@@ -1,0 +1,294 @@
+import { STUDIES } from '../src/engine/studies';
+import {
+  artwork,
+  composition,
+  expect,
+  expectSame,
+  field,
+  open,
+  picture,
+  press,
+  slider,
+  test,
+  type,
+} from './fixtures';
+
+test('the library finds studies by name, kind and what they show', async ({ page }) => {
+  await open(page);
+  const studies = page.locator('.study');
+  await expect(studies).toHaveCount(STUDIES.length);
+  const search = page.getByRole('searchbox', { name: 'Search the library' });
+  await search.fill('tide');
+  await expect(studies).toHaveText(['Tidewater', 'Two tides']);
+  await search.fill('zzz');
+  await expect(page.getByText('Nothing fits.')).toBeVisible();
+  await search.fill('');
+  await page.getByLabel('Kind of artwork').selectOption('Moving');
+  const moving = STUDIES.filter((study) => study.composition.motion).map(({ name }) => name);
+  await expect(studies).toHaveText(moving);
+  await page.getByLabel('Kind of artwork').selectOption('Mirrored');
+  await search.fill('contours');
+  await expect(studies.first()).toHaveText('Rose window');
+});
+
+test('an artwork is kept in this browser, and can be renamed and deleted', async ({ page }) => {
+  await open(page, 'sonar');
+  await type(page, 'Form height value', '35');
+  const made = await composition(page);
+  const drawn = await picture(page);
+  await press(page, 'Keep');
+  await expect(page.getByRole('status')).toContainText('Kept Sonar');
+  await page.reload();
+  await page.getByLabel('Kind of artwork').selectOption('Kept');
+  await expect(page.locator('.study')).toHaveCount(1);
+  await press(page, 'Rename or delete Sonar');
+  await page.getByLabel('Name', { exact: true }).fill('Deep water');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press(']');
+  await press(page, 'Deep water');
+  expect(await composition(page)).toEqual(made);
+  expectSame(await picture(page), drawn);
+  await press(page, 'Rename or delete Deep water');
+  await press(page, 'Delete Deep water');
+  await expect(page.getByText('Nothing kept yet.')).toBeVisible();
+});
+
+test('keeping says so when the browser stores nothing', async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    };
+  });
+  await open(page);
+  await press(page, 'Keep');
+  await expect(page.getByRole('status')).toContainText('does not let the page store anything');
+});
+
+test('what was stored by hand or by another version is read with care', async ({ page }) => {
+  await page.addInitScript(() => {
+    const items = [null, 7, { id: 'x' }, { id: 'a', name: 'Old', code: 'nonsense!' }];
+    localStorage.setItem('moire.saved', JSON.stringify(items));
+  });
+  await open(page);
+  await expect(page.locator('.study')).toHaveCount(STUDIES.length);
+  // Another version may still read what this one cannot, so it stays.
+  await press(page, 'Keep');
+  await expect(page.locator('.kept')).toHaveCount(1);
+  const names = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('moire.saved') ?? '[]').map(
+      (item: { name?: string } | null) => item?.name ?? null,
+    ),
+  );
+  expect(names).toEqual(['Tidewater', null, null, null, 'Old']);
+});
+
+test('single keys do what the list says, and can be turned off', async ({ page }) => {
+  await open(page);
+  await page.keyboard.press('?');
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help).toBeVisible();
+  await expect(help.locator('kbd')).toHaveCount(16);
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+
+  await page.keyboard.press(']');
+  await expect(page.getByRole('heading', { name: 'Watermark' })).toBeVisible();
+  await page.keyboard.press('t');
+  await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible();
+  await page.keyboard.press('l');
+  await expect(page.getByRole('navigation', { name: 'Library' })).toHaveCount(0);
+  await page.keyboard.press('h');
+  await expect(page.getByRole('button', { name: 'Show controls' })).toBeVisible();
+  await page.keyboard.press('h');
+  // On a button the space bar presses that button, so leave it first.
+  await expect(page.getByRole('button', { name: 'Hide controls' })).toBeFocused();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.keyboard.press(' ');
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+
+  // Letters typed into a field are text.
+  const before = await composition(page);
+  await page.keyboard.press('l');
+  await page.getByRole('searchbox', { name: 'Search the library' }).pressSequentially('vs');
+  expect(await composition(page)).toEqual(before);
+
+  await press(page, 'Help');
+  await help.getByRole('switch').click();
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+  await page.keyboard.press('v');
+  expect(await composition(page)).toEqual(before);
+  await page.reload();
+  await expect(artwork(page)).toBeVisible();
+  await page.keyboard.press('v');
+  expect(await composition(page)).toEqual(before);
+});
+
+test('one setting goes back without touching the others', async ({ page }) => {
+  await open(page, 'kiln');
+  const { form } = await composition(page);
+  await type(page, 'Form reach value', '400');
+  await type(page, 'Plate A spacing value', '50');
+  await page.getByRole('button', { name: /^Put Form reach back/ }).click();
+  const after = await composition(page);
+  expect(after.form).toEqual(form);
+  expect(after.a.pitch).toBe(50);
+  await expect(page.getByRole('button', { name: /^Put Form reach back/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Put Plate A spacing back/ })).toBeVisible();
+});
+
+test('a setting that does not show says so, and can be made to', async ({ page }) => {
+  await open(page, 'watermark');
+  // Neither plate follows the silk.
+  await type(page, 'Plate A follow form value', '0');
+  await page.getByRole('radio', { name: 'Plate B' }).click();
+  await type(page, 'Plate B follow form value', '0');
+  const hint = page.getByText('This form does not show on these plates.');
+  await expect(hint).toBeVisible();
+  const form = page.getByRole('region', { name: 'Form' });
+  await form.getByRole('button', { name: 'Make it show' }).click();
+  await expect(hint).toHaveCount(0);
+  const { a, b } = await composition(page);
+  expect(Math.abs(a.follow) + Math.abs(b.follow)).toBeGreaterThan(0);
+});
+
+test('full screen leaves only the artwork, and Escape brings the controls back', async ({
+  page,
+}) => {
+  await open(page);
+  await press(page, 'Full screen');
+  await expect(page.getByRole('button', { name: 'Show controls' })).toBeVisible();
+  await expect(slider(page, 'Form height')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(slider(page, 'Form height')).toBeAttached();
+});
+
+test('a kept artwork keeps its name, and deleting it can be undone', async ({ page }) => {
+  await open(page, 'sonar');
+  await type(page, 'Form height value', '35');
+  await press(page, 'Keep');
+  const name = page.getByLabel('Name', { exact: true });
+  // Escape leaves the name alone.
+  await press(page, 'Rename or delete Sonar');
+  await name.fill('Never mind');
+  await page.keyboard.press('Escape');
+  await expect(name).toHaveCount(0);
+  await press(page, 'Rename or delete Sonar');
+  await expect(name).toHaveValue('Sonar');
+  await name.fill('Deep water');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Rename or delete Deep water' })).toBeFocused();
+
+  await press(page, 'Parallax');
+  await press(page, 'Deep water');
+  await expect(page.getByRole('heading', { name: 'Deep water' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Deep water', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  // The bin deletes although a name was being typed, and focus goes on to the next artwork.
+  await press(page, 'Rename or delete Deep water');
+  await name.fill('Second');
+  await page.getByRole('button', { name: /^Delete / }).click();
+  await expect(page.getByRole('status')).toContainText('Deleted');
+  await expect(page.locator('.kept')).toHaveCount(0);
+  await expect(page.locator('.study').first()).toBeFocused();
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.kept')).toHaveCount(1);
+});
+
+test('keeping under another kind shows where it went', async ({ page }) => {
+  await open(page, 'sonar');
+  await page.getByLabel('Kind of artwork').selectOption('Circles');
+  await press(page, 'Keep');
+  await expect(page.getByLabel('Kind of artwork')).toHaveValue('Kept');
+  await expect(page.locator('.kept')).toHaveCount(1);
+});
+
+test('focus stays with a setting that is typed or put back', async ({ page }) => {
+  await open(page);
+  await type(page, 'Form height value', '35');
+  await expect(field(page, 'Form height value')).toBeFocused();
+  await page.getByRole('button', { name: /^Put Form height back/ }).press('Enter');
+  await expect(slider(page, 'Form height')).toBeFocused();
+});
+
+test('at 400% zoom the artwork and every control can be reached', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await open(page);
+  const box = await artwork(page).boundingBox();
+  expect(box?.height).toBeGreaterThan(100);
+  await expect(page.getByRole('button', { name: 'Play' })).toBeInViewport({ ratio: 1 });
+  await page.getByRole('tab', { name: 'Form' }).click();
+  await slider(page, 'Form height').scrollIntoViewIfNeeded();
+  await expect(slider(page, 'Form height')).toBeInViewport();
+  await press(page, 'Help');
+  const word = await page.locator('.dialog .switch-word').boundingBox();
+  const thumb = await page.locator('.dialog .switch-thumb').boundingBox();
+  if (!word || !thumb) throw new Error('No switch');
+  expect(thumb.x - (word.x + word.width)).toBeLessThan(40);
+});
+
+test('controls can be seen in colors the reader chose', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await open(page, 'origami');
+  const replaced = await page.evaluate(() => matchMedia('(forced-colors: active)').matches);
+  test.skip(!replaced, 'This engine has no such mode.');
+  const paint = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+  const canvas = await paint('body');
+  for (const part of ['.thumb', '.fill', '.track', '.glyph', '.switch-thumb', '.palette span']) {
+    expect(await paint(part), part).not.toBe(canvas);
+  }
+  expect(await paint('.option[data-checked]')).not.toBe(await paint('.option:not([data-checked])'));
+});
+
+test('kept artworks that look the same are told apart', async ({ page }) => {
+  await open(page, 'sonar');
+  await press(page, 'Keep');
+  await press(page, 'Keep');
+  const kept = page.locator('.kept');
+  await expect(kept).toHaveCount(2);
+  for (const [i, name] of ['Deep water', 'Shallows'].entries()) {
+    await kept
+      .nth(i)
+      .getByRole('button', { name: /^Rename or delete/ })
+      .click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+    await page.keyboard.press('Enter');
+    await expect(kept.nth(i).locator('.study')).toContainText(name);
+    // The popup fades out, and the next one has a field of the same name.
+    await expect(page.locator('.popup')).toHaveCount(0);
+  }
+  const pressed = page.locator('.study[aria-pressed=true]');
+  for (const name of ['Shallows', 'Deep water']) {
+    await page.locator('.kept .study', { hasText: name }).click();
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+    await expect(pressed).toHaveCount(1);
+    await expect(pressed).toContainText(name);
+  }
+  await page.getByRole('button', { name: 'Sonar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sonar' })).toBeVisible();
+  await expect(pressed).toHaveCount(1);
+  await expect(pressed).toContainText('Sonar');
+
+  // Bringing one back takes away the button that did it.
+  await kept
+    .first()
+    .getByRole('button', { name: /^Rename or delete/ })
+    .click();
+  await press(page, 'Delete Deep water');
+  // Focus goes on to the artwork that is left first.
+  await expect(page.locator('.kept .study', { hasText: 'Shallows' })).toBeFocused();
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(kept).toHaveCount(2);
+  await expect(page.locator('.kept .study', { hasText: 'Deep water' })).toBeFocused();
+});

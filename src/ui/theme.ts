@@ -1,5 +1,5 @@
 import { contrast, mix, toLab } from '../engine/color';
-import type { Composition } from '../engine/composition';
+import { type Composition, PLATE_IDS } from '../engine/composition';
 
 export interface Theme {
   ground: string;
@@ -33,9 +33,10 @@ const chroma = (color: string) => {
 };
 
 /** The page takes its colors from the artwork, adjusted so that it always stays readable. */
-export function themeOf({ ground, a, b }: Composition): Theme {
+export function themeOf(composition: Composition): Theme {
+  const { ground } = composition;
   const text = contrast(INK, ground) >= contrast(PAPER, ground) ? INK : PAPER;
-  const inks = [...(a.on ? a.inks : []), ...(b.on ? b.inks : [])]
+  const inks = PLATE_IDS.flatMap((id) => (composition[id].on ? composition[id].inks : []))
     .filter((ink) => contrast(ink, ground) >= 3.1)
     .sort((p, q) => chroma(q) - chroma(p));
   return {

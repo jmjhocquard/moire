@@ -20,7 +20,7 @@ for (const study of ['tidewater', 'parallax', 'slipped-square', 'shoal']) {
     await open(page, study);
     await expectNoViolations(page);
     if (isPhone()) {
-      for (const tab of ['Form', 'Plates', 'Color', 'Save']) {
+      for (const tab of ['Form', 'Plates', 'Color', 'Motion', 'Save']) {
         await page.getByRole('tab', { name: tab }).click();
         await expectNoViolations(page);
       }
@@ -48,7 +48,7 @@ test('every view has one main heading and keeps its content in landmarks', async
   };
   await check();
   if (isPhone()) {
-    for (const tab of ['Form', 'Plates', 'Color', 'Save']) {
+    for (const tab of ['Form', 'Plates', 'Color', 'Motion', 'Save']) {
       await page.getByRole('tab', { name: tab }).click();
       await check();
     }
@@ -68,7 +68,7 @@ test('every control can be reached and seen with the keyboard alone', async ({ p
   test.skip(isPhone(), 'phones have no Tab key');
   await open(page);
   const reached: string[] = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 200; i++) {
     await page.keyboard.press('Tab');
     const stop = await page.evaluate(() => {
       const element = document.activeElement;
@@ -90,5 +90,15 @@ test('every control can be reached and seen with the keyboard alone', async ({ p
     expect(reached).toContain(name);
   }
   expect(reached.at(-1)).toBe('Save');
+  // The library is one stop, with arrow keys between its artworks.
+  expect(reached).not.toContain('Watermark');
+  await page.getByRole('button', { name: 'Tidewater', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('button', { name: 'Watermark' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('button', { name: 'Parallax' })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(page.getByRole('button', { name: 'Last light' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Last light' })).toBeInViewport({ ratio: 1 });
   await settled(page);
 });

@@ -4,13 +4,14 @@ import {
   expect,
   field,
   open,
+  pick,
   picture,
   press,
   settled,
   test,
 } from './fixtures';
 
-const TABS = ['Studies', 'Form', 'Plates', 'Color', 'Save'];
+const TABS = ['Library', 'Form', 'Plates', 'Color', 'Motion', 'Save'];
 
 test('the artwork stays in view while every tab is used', async ({ page }) => {
   await open(page);
@@ -20,7 +21,7 @@ test('the artwork stays in view while every tab is used', async ({ page }) => {
     await expect(artwork(page)).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('button', { name: 'Play' })).toBeInViewport({ ratio: 1 });
   }
-  await page.getByRole('tab', { name: 'Studies' }).click();
+  await page.getByRole('tab', { name: 'Library' }).click();
   await page.getByRole('link', { name: 'Source code' }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('link', { name: 'Source code' })).toBeInViewport();
 });
@@ -52,7 +53,7 @@ for (const [width, height] of [
         for (const element of document.querySelectorAll(
           'button, input, h2, .row, .choice:not(.pictures)',
         )) {
-          if (element.closest('.strip') || element.getBoundingClientRect().width === 0) continue;
+          if (element.closest('.shelf') || element.getBoundingClientRect().width === 0) continue;
           const { left, right } = element.getBoundingClientRect();
           if (left < -0.5 || right > window.innerWidth + 0.5)
             found.push(`off screen: ${element.outerHTML.slice(0, 120)}`);
@@ -77,7 +78,11 @@ for (const [width, height] of [
   });
 }
 
-test('one finger moves the form, two fingers also size and turn it', async ({ page }) => {
+test('one finger moves the form, two fingers also size and turn it', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium lets a test place several fingers.');
   await open(page, 'concertina');
   const before = await composition(page);
   const box = await artwork(page).boundingBox();
@@ -165,4 +170,26 @@ test('touch targets are at least 44 pixels high', async ({ page }) => {
     expect(small, tab).toEqual([]);
   }
   expect(seen.reduce((sum, count) => sum + count)).toBeGreaterThan(60);
+});
+
+test('nothing overlaps on the narrowest phones, while it moves or saves', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await open(page, 'free-fall');
+  await page.getByRole('tab', { name: 'Save' }).click();
+  const tab = await page.getByRole('tab', { name: 'Save' }).boundingBox();
+  await pick(page, 'What to save', 'Animation');
+  await pick(page, 'Format', 'GIF');
+  await press(page, 'Save GIF');
+  await page.getByRole('tab', { name: 'Form' }).click();
+  const saving = page.getByRole('tab', { name: /^Saving \d+%$/ });
+  await expect(saving).toBeVisible();
+  const label = saving.locator('> span');
+  // One line, as every other tab has.
+  expect((await label.boundingBox())?.height).toBeLessThan(24);
+  expect((await saving.boundingBox())?.height).toBe(tab?.height);
+
+  const drag = await page.getByRole('button', { name: 'Drag the artwork' }).boundingBox();
+  const across = await page.locator('.position .reading').first().boundingBox();
+  if (!drag || !across) throw new Error('No position');
+  expect(drag.x + drag.width).toBeLessThanOrEqual(across.x);
 });

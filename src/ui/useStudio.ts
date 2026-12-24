@@ -2,15 +2,16 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import {
   type Composition,
   type Form,
-  type FormKind,
-  normalize,
   type Plate,
   type PlateId,
   toSeed,
 } from '../engine/composition';
+import { normalize } from '../engine/normalize';
 import { decode, encode } from '../engine/share';
 import { FIRST, STUDIES, type Study } from '../engine/studies';
+import { absorb, type Motion, touches, withMotion } from '../engine/timeline';
 import { compose, vary } from '../engine/variation';
+import type { Playhead } from './playhead';
 
 interface Entry {
   composition: Composition;
@@ -34,6 +35,8 @@ type Action =
   | {
       type: 'edit';
       change: (current: Composition) => Composition;
+      /** Where the playhead stands, for a change to the picture there. Null changes the artwork. */
+      position: number | null;
       gesture: string;
       /** Identifies the press of a pointer that makes the change, or 0. */
       press: number;
@@ -47,6 +50,8 @@ type Action =
 
 const HISTORY = 100;
 const GESTURE_MS = 900;
+/** Browsers refuse more than some hundred changes of the address in half a minute. */
+const ADDRESS_MS = 400;
 
 const fromStudy = (study: Study): Entry => ({
   composition: study.composition,
@@ -70,7 +75,10 @@ function reduce(state: State, { action, live }: Step): State {
   const remember = { past: [...state.past, now].slice(-HISTORY), future: [] };
   switch (action.type) {
     case 'edit': {
-      const composition = normalize(action.change(now.composition), now.composition);
+      const { change, position } = action;
+      const changed =
+        position === null ? change(now.composition) : absorb(now.composition, change, position);
+      const composition = normalize(changed, now.composition);
       if (isSame(composition, now.composition)) return state;
       const { gesture, press, at } = action;
       const together = (press > 0 && press === state.press) || at - state.at < GESTURE_MS;
@@ -161,34 +169,78 @@ function usePress(): () => number {
   return useCallback(() => (press.current.down ? press.current.count : 0), []);
 }
 
-/** `live` gives the moment on screen while the artwork moves, and null while it rests. */
-export function useStudio(live: () => number | null) {
+interface StudioOptions {
+  playhead: Playhead;
+  /** The moment on screen while the form moves by itself, and null while it rests. */
+  live(): number | null;
+  /** Called before a change to a setting that moves, which has to stand still for it. */
+  onHold(): void;
+}
+
+export function useStudio({ playhead, live, onHold }: StudioOptions) {
   const [state, send] = useReducer(reduce, null, start);
   const { composition } = state;
   const press = usePress();
+  const latest = useRef(composition);
+  latest.current = composition;
   const dispatch = useCallback((action: Action) => send({ action, live: live() }), [live]);
 
   // Keep the address current, so reloading, bookmarking and sharing all bring the artwork back.
+  // A single change is written at once, because it is too late once the page is left. Browsers limit
+  // how often that may happen, so a series of changes waits for a pause.
+  const written = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const write = () => {
+      written.current = performance.now();
       window.history.replaceState(null, '', `#${addressOf(composition)}`);
-    }, 400);
+    };
+    const since = performance.now() - written.current;
+    if (since > ADDRESS_MS) {
+      write();
+      return;
+    }
+    const timer = setTimeout(write, ADDRESS_MS - since);
     return () => clearTimeout(timer);
   }, [composition]);
 
   useEffect(() => {
     const follow = () => {
       const entry = readAddress();
-      if (entry) dispatch({ type: 'open', entry });
+      if (!entry) return;
+      playhead.set(0);
+      dispatch({ type: 'open', entry });
     };
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
-  }, [dispatch]);
+  }, [dispatch, playhead]);
 
   const edit = useCallback(
-    (gesture: string, change: (current: Composition) => Composition) =>
-      dispatch({ type: 'edit', gesture, change, press: press(), at: performance.now() }),
+    (gesture: string, change: (current: Composition) => Composition) => {
+      const position = playhead.get();
+      if (touches(latest.current, change, position)) onHold();
+      dispatch({ type: 'edit', gesture, change, position, press: press(), at: performance.now() });
+    },
+    [dispatch, press, playhead, onHold],
+  );
+  /** Change the artwork itself, whatever the playhead shows of it. */
+  const editWhole = useCallback(
+    (gesture: string, change: (current: Composition) => Composition) => {
+      const [own, at] = [press(), performance.now()];
+      dispatch({ type: 'edit', gesture, change, position: null, press: own, at });
+    },
     [dispatch, press],
+  );
+  const editMotion = useCallback(
+    (gesture: string, change: (motion: Motion) => Motion) =>
+      editWhole(`motion ${gesture}`, (current) => withMotion(current, change)),
+    [editWhole],
+  );
+  const openEntry = useCallback(
+    (made: Composition, study: Study | null) => {
+      playhead.set(0);
+      dispatch({ type: 'open', entry: { composition: made, base: made, study } });
+    },
+    [dispatch, playhead],
   );
   const editForm = useCallback(
     (change: Partial<Form>) =>
@@ -209,6 +261,7 @@ export function useStudio(live: () => number | null) {
 
   return {
     composition,
+    playhead,
     study: state.study,
     base: state.base,
     jumps: state.jumps,
@@ -216,17 +269,17 @@ export function useStudio(live: () => number | null) {
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
     edit,
+    editWhole,
+    editMotion,
     editForm,
     editPlate,
     setSeed: (seed: number) =>
       edit('seed', (current) => ({ ...current, seed: toSeed(seed, current.seed) })),
-    setKind: (kind: FormKind, defaults: Partial<Form>) =>
-      edit('kind', (current) => ({ ...current, form: { ...current.form, ...defaults, kind } })),
-    openStudy: (study: Study) => dispatch({ type: 'open', entry: fromStudy(study) }),
-    shuffle: (seed: number) => {
-      const made = compose(seed);
-      dispatch({ type: 'open', entry: { composition: made, base: made, study: null } });
-    },
+    openStudy: (study: Study) => openEntry(study.composition, study),
+    /** Open an artwork that is not a study, or the study it turns out to be. */
+    openArtwork: (made: Composition) =>
+      openEntry(made, STUDIES.find((item) => isSame(item.composition, made)) ?? null),
+    shuffle: (seed: number) => openEntry(compose(seed), null),
     vary: (seed: number) =>
       dispatch({ type: 'jump', change: ({ composition }) => vary(composition, seed) }),
     reset: () => dispatch({ type: 'jump', change: ({ base }) => base }),

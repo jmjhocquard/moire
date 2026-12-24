@@ -1,6 +1,6 @@
 {
   "name": "moire",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Explore the art of interference: an optical-art instrument that runs entirely in your browser.",
   "license": "MIT",
@@ -17,14 +17,18 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project desktop --project mobile",
+    "test:browsers": "playwright test --project firefox --project webkit --project webkit-mobile",
     "screenshots": "node scripts/screenshots.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:e2e"
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",
     "@fontsource-variable/archivo": "5.3.1",
+    "client-zip": "2.6.0",
+    "gifenc": "1.0.3",
     "lucide-react": "1.96.0",
+    "mediabunny": "1.66.8",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

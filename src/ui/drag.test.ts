@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { type Composition, normalize } from '../engine/composition';
+import type { Composition } from '../engine/composition';
+import { formKeys } from '../engine/controls';
 import { bend, onPlate } from '../engine/field';
+import { normalize } from '../engine/normalize';
+import { paint } from '../engine/paint';
 import { buildScene } from '../engine/resolve';
 import { FIRST, STUDIES } from '../engine/studies';
 import { dragged, targetOf } from './drag';
@@ -77,7 +80,7 @@ describe('two fingers', () => {
   it('turn only what has a direction', () => {
     for (const { composition } of STUDIES) {
       const { form } = drag(composition, 'form', { x: 0, y: 0, pinch });
-      const turns = ['wave', 'silk', 'lens', 'fold'].includes(composition.form.kind);
+      const turns = formKeys(composition).includes('turn');
       expect(form.turn === composition.form.turn, composition.form.kind).toBe(!turns);
     }
     const rings = study('parallax');
@@ -98,4 +101,43 @@ it('a drag falls to something that shows', () => {
   expect(targetOf('b', FIRST.composition)).toBe('form');
   const { a } = FIRST.composition;
   expect(targetOf('form', { ...FIRST.composition, a: { ...a, on: false } })).toBeNull();
+});
+
+describe('dragging a picture that is turned and enlarged', () => {
+  it('keeps what was taken hold of under the pointer', () => {
+    for (const [zoom, turn] of [
+      [200, 0],
+      [100, 90],
+      [150, 30],
+      [50, -120],
+    ] as const) {
+      const flat = study('tidewater');
+      const from = normalize(
+        {
+          ...flat,
+          form: { ...flat.form, kind: 'flat' },
+          a: { ...flat.a, pattern: 'rings', pitch: 160, x: 0, y: 0 },
+          finish: { ...flat.finish, zoom, turn },
+        },
+        flat,
+      );
+      const [right, down] = [90, -60];
+      const after = drag(from, 'a', { x: right, y: down });
+      const [old, now] = [buildScene(from), buildScene(after)];
+      let same = 0;
+      let still = 0;
+      let all = 0;
+      for (let x = -300; x <= 300; x += 23) {
+        for (let y = -200; y <= 200; y += 23) {
+          all++;
+          const held = paint(old, x, y).join();
+          if (paint(now, x + right, y + down).join() === held) same++;
+          if (paint(now, x, y).join() === held) still++;
+        }
+      }
+      // Positions are whole units, so points at an edge may fall on its other side.
+      expect(same / all, `zoom ${zoom}, turn ${turn}`).toBeGreaterThan(0.95);
+      expect(still / all, `zoom ${zoom}, turn ${turn}`).toBeLessThan(0.9);
+    }
+  });
 });

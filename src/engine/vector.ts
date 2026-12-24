@@ -1,14 +1,6 @@
 import { outline, simplify } from './contour';
-import {
-  bend,
-  HUB_PITCH,
-  isGrid,
-  onPlate,
-  phaseOf,
-  restingHeight,
-  toneAt,
-  weightAt,
-} from './field';
+import { bend, isCells, onPlate, phaseOf, reflect, toneAt, turnsOf, weightAt } from './field';
+import { inkOn, slipOf } from './paint';
 import type { Scene, ScenePlate } from './resolve';
 
 /** Units per step of the numbers written to the file. */
@@ -21,6 +13,9 @@ const TRAP = 0.06;
 const BLEND_MODES = ['normal', 'multiply', 'screen', 'difference'];
 
 interface Samples {
+  /** Corner of the first sample, in units. */
+  left: number;
+  top: number;
   step: number;
   columns: number;
   rows: number;
@@ -30,9 +25,21 @@ interface Samples {
   height: Float32Array;
 }
 
+/** Units between repeats, for patterns whose pitch does not say it. */
+function repeatOf(plate: ScenePlate): number {
+  if (plate.pattern === 4 || plate.pattern === 14) return 1500 / plate.count;
+  if (plate.pattern === 9) return 600 / plate.count;
+  if (plate.pattern === 10 || plate.pattern === 11) {
+    return (plate.pitch * 2) / (plate.pattern === 10 ? plate.count : plate.depth);
+  }
+  return plate.pitch;
+}
+
 function sample(scene: Scene, plate: ScenePlate, width: number, height: number): Samples {
   // Several samples across the thinnest regular feature. Squeezed areas share the lower limit.
-  const thinnest = plate.pitch * Math.max(0.15, plate.weight - Math.abs(plate.swell) / 2);
+  const share = Math.max(0.15, plate.weight - Math.abs(plate.swell) / 2);
+  const small = plate.pattern >= 12 ? 0.5 : 1;
+  const thinnest = repeatOf(plate) * share * small * scene.zoom;
   const step = Math.min(MAX_STEP, Math.max(MIN_STEP, thinnest / 4));
   // One extra sample on every side, always outside, closes the outlines beyond the sheet.
   const columns = Math.ceil(width / step) + 3;
@@ -42,18 +49,21 @@ function sample(scene: Scene, plate: ScenePlate, width: number, height: number):
   const heights = new Float32Array(columns * rows);
   const bent = { x: 0, y: 0, height: 0 };
   const point = { x: 0, y: 0 };
+  const spot = { x: 0, y: 0 };
   for (let row = 0, i = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++, i++) {
       const px = (column - 1) * step - width / 2;
       const py = (row - 1) * step - height / 2;
-      bend(scene, px, py, bent);
-      onPlate(plate, px, py, bent, point);
+      reflect(scene, px, py, spot);
+      bend(scene, spot.x, spot.y, bent);
+      onPlate(plate, spot.x, spot.y, bent, point);
       x[i] = point.x;
       y[i] = point.y;
       heights[i] = bent.height;
     }
   }
-  return { step, columns, rows, x, y, height: heights };
+  const [left, top] = [-width / 2 - step, -height / 2 - step];
+  return { left, top, step, columns, rows, x, y, height: heights };
 }
 
 const at = (list: Float32Array, i: number) => list[i] as number;
@@ -68,10 +78,10 @@ function stripes(scene: Scene, plate: ScenePlate, samples: Samples): Shape {
   const { x, y, height } = samples;
   const count = plate.inks.length;
   const turns = plate.byForm ? 1 : count;
-  const wraps = plate.pattern === 3 || plate.pattern === 4 ? plate.arms : 0;
-  const phase = Float32Array.from(x, (px, i) => phaseOf(plate, px, at(y, i)));
+  const wraps = turnsOf(plate);
+  const phase = Float32Array.from(x, (px, i) => phaseOf(plate, px, at(y, i), at(height, i)));
   const tone = Float32Array.from(height, (h) => toneAt(scene, plate, h));
-  const hub = plate.pattern === 4 ? (HUB_PITCH * plate.arms) / (Math.PI * 2 * plate.pitch) : 0;
+  const hub = plate.hub / plate.pitch;
   const radius = (i: number) => Math.hypot(at(x, i), at(y, i));
   const share = (from: number, to: number, target: number) =>
     from === to ? 0.5 : Math.min(1, Math.max(0, (target - from) / (to - from)));
@@ -123,41 +133,27 @@ function stripes(scene: Scene, plate: ScenePlate, samples: Samples): Shape {
   };
 }
 
+/** Separate shapes: which ink is where decides the outline, found by halving the step across it. */
 function cells(scene: Scene, plate: ScenePlate, { x, y }: Samples): Shape {
-  const known = new Map<number, { reach: number; ink: number }>();
-  const dots = plate.pattern === 6;
-  const cellOf = (i: number) => {
-    const column = Math.floor(at(x, i));
-    const row = Math.floor(at(y, i));
-    const key = (column + 4096) * 8192 + row + 4096;
-    let cell = known.get(key);
-    if (!cell) {
-      const height = restingHeight(scene, plate, column, row);
-      const empty = !dots && (column + row) % 2 !== 0;
-      const turn = dots ? column + row : (column + row) / 2;
-      const count = plate.inks.length;
-      cell = {
-        reach: empty ? 0 : weightAt(plate, height) / 2,
-        ink: plate.byForm
-          ? Math.floor(toneAt(scene, plate, height))
-          : ((turn % count) + count) % count,
-      };
-      known.set(key, cell);
-    }
-    return cell;
-  };
-  /** Distance from the edge of the shape around `from`, seen from `i`. Positive inside. */
-  const depth = (from: number, i: number) => {
-    const dx = Math.abs(at(x, i) - Math.floor(at(x, from)) - 0.5);
-    const dy = Math.abs(at(y, i) - Math.floor(at(y, from)) - 0.5);
-    return cellOf(from).reach - (dots ? Math.hypot(dx, dy) : Math.max(dx, dy));
-  };
+  const point = { x: 0, y: 0 };
+  const inks = Int8Array.from(x, (px, i) => {
+    point.x = px;
+    point.y = at(y, i);
+    return inkOn(scene, plate, point, 0);
+  });
   return (ink) => ({
-    covers: (i) => cellOf(i).ink === ink && depth(i, i) > 0,
+    covers: (i) => inks[i] === ink,
     cross: (a, b) => {
-      const inner = depth(a, a);
-      const outer = depth(a, b);
-      return outer >= 0 ? 1 : inner / (inner - outer);
+      let inside = 0;
+      let outside = 1;
+      for (let i = 0; i < 7; i++) {
+        const middle = (inside + outside) / 2;
+        point.x = at(x, a) + (at(x, b) - at(x, a)) * middle;
+        point.y = at(y, a) + (at(y, b) - at(y, a)) * middle;
+        if (inkOn(scene, plate, point, 0) === ink) inside = middle;
+        else outside = middle;
+      }
+      return (inside + outside) / 2;
     },
   });
 }
@@ -186,10 +182,11 @@ function pathData(loops: Float64Array[], step: number): string {
   return parts.join('');
 }
 
-function platePaths(scene: Scene, plate: ScenePlate, width: number, height: number): string {
-  const samples = sample(scene, plate, width, height);
+type Paint = (color: string) => string;
+
+function platePaths(scene: Scene, plate: ScenePlate, samples: Samples, paint: Paint): string {
   const { columns, rows, step } = samples;
-  const shape = (isGrid(plate) ? cells : stripes)(scene, plate, samples);
+  const shape = (isCells(plate) ? cells : stripes)(scene, plate, samples);
   const inside = new Uint8Array(columns * rows);
   const paths = plate.inks.map((color, ink) => {
     const { covers, cross } = shape(ink);
@@ -200,18 +197,32 @@ function platePaths(scene: Scene, plate: ScenePlate, width: number, height: numb
       }
     }
     const data = pathData(outline({ columns, rows, inside, cross }), step);
-    return data && `<path fill="${color}" d="${data}"/>`;
+    return data && `<path fill="${paint(color)}" d="${data}"/>`;
   });
-  const left = -width / 2 - step;
-  const top = -height / 2 - step;
   const blend = plate.blend ? ` style="mix-blend-mode:${BLEND_MODES[plate.blend]}"` : '';
-  return `<g id="plate-${plate.id}"${blend}><g transform="translate(${left} ${top}) scale(${PRECISION})">${paths.join('')}</g></g>`;
+  return `<g${blend}><g transform="translate(${samples.left} ${samples.top}) scale(${PRECISION})">${paths.join('')}</g></g>`;
 }
+
+const MASKS = [0xff0000, 0x00ff00, 0x0000ff];
 
 /** The artwork as filled outlines, traced from the same arithmetic the screen uses. */
 export function toSvg(scene: Scene, width: number, height: number, title: string): string {
   const name = title.replace(/[<>&]/g, '');
   const box = `${-width / 2} ${-height / 2} ${width} ${height}`;
-  const plates = scene.plates.map((plate) => platePaths(scene, plate, width, height));
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${box}"><title>${name}</title><rect x="${-width / 2}" y="${-height / 2}" width="${width}" height="${height}" fill="${scene.ground}"/>${plates.join('')}</svg>\n`;
+  const samples = scene.plates.map((plate) => sample(scene, plate, width, height));
+  const sheet = (slip: number, paint: Paint) => {
+    const plates = scene.plates.map((plate, i) => {
+      const slipped = slip ? { ...plate, shift: plate.shift + slip } : plate;
+      return platePaths(scene, slipped, samples[i] as Samples, paint);
+    });
+    return `<rect x="${-width / 2}" y="${-height / 2}" width="${width}" height="${height}" fill="${paint(scene.ground)}"/>${plates.join('')}`;
+  };
+  // Red, green and blue are printed apart as three sheets of light, added up with Screen.
+  const channels = MASKS.map((mask, channel) => {
+    const only: Paint = (color) =>
+      `#${(Number.parseInt(color.slice(1), 16) & mask).toString(16).padStart(6, '0')}`;
+    return `<g style="isolation:isolate;mix-blend-mode:screen">${sheet(slipOf(scene, channel), only)}</g>`;
+  });
+  const content = scene.split > 0 ? channels.join('') : sheet(0, (color) => color);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${box}"><title>${name}</title>${content}</svg>\n`;
 }

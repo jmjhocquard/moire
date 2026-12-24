@@ -3,9 +3,12 @@ import { Tabs } from '@base-ui/react/tabs';
 import { Tooltip } from '@base-ui/react/tooltip';
 import {
   Blend,
+  ChartNoAxesGantt,
+  CircleHelp,
   Dices,
   Download,
   Eye,
+  EyeOff,
   Images,
   Layers2,
   Maximize,
@@ -26,20 +29,26 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type Composition, MAX_SEED, type PlateId } from '../engine/composition';
-import { download, type PngSize, pngBlob, svgBlob, traceSvg } from '../engine/export';
+import { type Composition, MAX_SEED, PLATE_IDS, type PlateId } from '../engine/composition';
+import { download, pngBlob, svgBlob, traceSvg } from '../engine/export';
+import { FilmError, film } from '../engine/film';
 import { encode } from '../engine/share';
 import { STUDIES } from '../engine/studies';
+import { evaluate, isAnimated, toggleKeys, trackOf } from '../engine/timeline';
 import { Artwork } from './Artwork';
 import { fileStem, noteOf, titleOf } from './copy';
 import { type Target, targetOf } from './drag';
-import { Picture } from './Picture';
+import { Library } from './Library';
+import { createPlayhead } from './playhead';
 import { type SaveActions, SavePanel } from './SavePanel';
-import { ColorSection, FormSection, PlateColor, PlateSection } from './sections';
+import { type Shortcut, ShortcutHelp, useShortcuts } from './Shortcuts';
+import { ownOf, useSaved } from './saved';
+import { ColorSection, FinishSection, FormSection, PlateColor, PlateSection } from './sections';
 import type { Stage } from './stage';
+import { Clock, type Selection, Timeline } from './Timeline';
 import { Title, type TitleHandle } from './Title';
 import { themeOf } from './theme';
-import { useLayout, useReducedMotion } from './useMedia';
+import { useLayout, useReducedMotion, useRoom, useTouch } from './useMedia';
 import { addressOf, useStudio } from './useStudio';
 
 const SOURCE = 'https://github.com/jmjhocquard/moire';
@@ -77,28 +86,57 @@ function IconButton({ label, disabled = false, onClick, children }: IconButtonPr
 export function App() {
   const stage = useRef<Stage | null>(null);
   const live = useCallback(() => stage.current?.live() ?? null, []);
-  const studio = useStudio(live);
+  const [playhead] = useState(createPlayhead);
+  const [playing, setPlaying] = useState(false);
+  const hold = useCallback(() => setPlaying(false), []);
+  const studio = useStudio({ playhead, live, onHold: hold });
   const { composition, base, study, isEdited, jumps, undo, redo } = studio;
   const calm = useReducedMotion();
   const layout = useLayout();
-  const [playing, setPlaying] = useState(false);
+  const roomy = useRoom();
+  const touch = useTouch();
+  /** Play a motion at its own speed although it flashes. Asked for each artwork. */
+  const [full, setFull] = useState(false);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [showsLibrary, setShowsLibrary] = useState<boolean | null>(null);
+  const [showsTimeline, setShowsTimeline] = useState(composition.motion !== null);
+  const [helps, setHelps] = useState(false);
   const [plate, setPlate] = useState<PlateId>('a');
   const [wanted, setWanted] = useState<Target>('form');
   const [tab, setTab] = useState('studies');
   const [bare, setBare] = useState(false);
-  const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState<{ text: string; undo?: (() => void) | undefined }>({
+    text: '',
+  });
+  const setMessage = useCallback(
+    (text: string, undoIt?: () => void) => setNotice({ text, undo: undoIt }),
+    [],
+  );
   const [progress, setProgress] = useState<number | null>(null);
   const [tracing, setTracing] = useState(false);
   const title = useRef<TitleHandle>(null);
   const job = useRef<AbortController | null>(null);
-  const strip = useRef<HTMLElement>(null);
+  const library = useRef<HTMLElement>(null);
   const app = useRef<HTMLDivElement>(null);
   const unhide = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
 
-  const name = titleOf(study, composition);
+  const { list } = useSaved();
+  /** The kept artwork that was picked, for as long as it is the one that is open. */
+  const [picked, setPicked] = useState<{ id: string; base: Composition } | null>(null);
+  const chosen = picked?.base === base ? picked.id : undefined;
+  const own = useMemo(() => ownOf(list, base, chosen), [list, base, chosen]);
+  // A study that was kept under another name goes by that name when it is opened from there.
+  const isOwn = own !== undefined && own.id === chosen;
+  const name = isOwn ? own.name : titleOf(study, own?.name, composition);
   const theme = useMemo(() => themeOf(composition), [composition]);
-  const { a, b, form } = composition;
-  const canMove = (a.on || b.on) && (form.kind !== 'flat' || (a.on && b.on));
+  const printed = PLATE_IDS.filter((id) => composition[id].on);
+  const animated = isAnimated(composition);
+  // Contours need a form to trace, and every other pattern has something to do on a flat sheet.
+  const isEmpty = printed.every(
+    (id) => composition[id].pattern === 'contours' && composition.form.kind === 'flat',
+  );
+  const canMove = animated || !isEmpty;
   const moving = playing && canMove;
   const target = targetOf(wanted, composition);
 
@@ -112,10 +150,19 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (!message) return;
-    const timer = setTimeout(() => setMessage(''), 6000);
+    if (!notice.text) return;
+    // Longer where there is something to press.
+    let timer = 0;
+    const wait = (ms: number) => {
+      timer = window.setTimeout(() => {
+        // Not while someone is on its button, which would leave them nowhere.
+        if (status.current?.contains(document.activeElement)) wait(2000);
+        else setNotice({ text: '' });
+      }, ms);
+    };
+    wait(notice.undo ? 20_000 : 6000);
     return () => clearTimeout(timer);
-  }, [message]);
+  }, [notice]);
 
   // A new picture starts still.
   const seen = useRef(jumps);
@@ -123,7 +170,20 @@ export function App() {
     if (seen.current === jumps) return;
     seen.current = jumps;
     setPlaying(false);
+    setFull(false);
   }, [jumps]);
+
+  // A change at the playhead can make a new key, which is then the one to go on with.
+  const before = useRef(composition);
+  useEffect(() => {
+    const [old, now] = [before.current, composition].map(
+      (item) => selection && trackOf(item, selection.path)?.keys,
+    );
+    before.current = composition;
+    if (!selection || !old || !now || now.length !== old.length + 1) return;
+    const made = now.find((key) => !old.some(({ at }) => at === key.at));
+    if (made) setSelection({ path: selection.path, at: made.at });
+  }, [composition, selection]);
 
   // A new artwork also has its form ready to be dragged, or else the plate that the panel shows.
   const opened = useRef(base);
@@ -131,12 +191,28 @@ export function App() {
     if (opened.current === base) return;
     opened.current = base;
     setWanted('form');
-    setPlate(targetOf('a', base) === 'b' ? 'b' : 'a');
+    setPlate(PLATE_IDS.find((id) => base[id].on) ?? 'a');
+    setSelection(null);
+    if (base.motion) setShowsTimeline(true);
   }, [base]);
+
+  const leave = useCallback(() => {
+    setBare(false);
+    if (document.fullscreenElement) document.exitFullscreen();
+  }, []);
+
+  // The browser has its own ways out of full screen.
+  useEffect(() => {
+    const follow = () => {
+      if (!document.fullscreenElement) setBare(false);
+    };
+    document.addEventListener('fullscreenchange', follow);
+    return () => document.removeEventListener('fullscreenchange', follow);
+  }, []);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setBare(false);
+      if (event.key === 'Escape') leave();
       if (isTyping(event) || !(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key !== 'z' && key !== 'y') return;
@@ -147,7 +223,7 @@ export function App() {
     };
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
-  }, [undo, redo]);
+  }, [undo, redo, leave]);
 
   // A held key repeats some thirty times a second. Replacing the artwork that often would flash.
   useEffect(() => {
@@ -172,13 +248,13 @@ export function App() {
     if (next instanceof HTMLElement) next.focus();
   }, [bare]);
 
-  // Bring the open study into view in the strip.
+  // Bring the open study into view in the library.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the study changes.
   useEffect(() => {
-    if (layout !== 'stack') return;
-    const chosen = strip.current?.querySelector('[aria-pressed=true]');
+    if (layout === 'tabs') return;
+    const chosen = library.current?.querySelector('[aria-pressed=true]');
     chosen?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [study, layout]);
+  }, [study, layout, showsLibrary]);
 
   const drawnTitle = useRef(0);
   const onFrame = useCallback((shown: Composition) => {
@@ -188,20 +264,101 @@ export function App() {
     title.current?.show(shown);
   }, []);
 
-  /** The composition at the moment on screen, which runs ahead of the settings while it moves. */
-  const current = (): Composition => ({ ...composition, moment: live() ?? composition.moment });
+  /** The artwork, at the moment on screen while its form moves by itself. */
+  const whole = (): Composition => ({ ...composition, moment: live() ?? composition.moment });
+  /** The still picture on screen. */
+  const still = (): Composition => evaluate(whole(), playhead.get());
 
-  function toggleMotion() {
-    if (moving) {
-      studio.settle();
-      setPlaying(false);
-      return;
+  function play() {
+    const { motion } = composition;
+    if (animated && motion?.mode === 'once') {
+      const end = motion.reverse ? 0 : 1;
+      if (Math.abs(playhead.get() - end) < 0.001) playhead.set(1 - end);
     }
     setPlaying(true);
     if (calm) setMessage('Moving at half speed, because your system asks for less motion.');
   }
 
-  const stem = () => fileStem(study, composition.seed, encode(current()) !== encode(studio.base));
+  function toggleMotion() {
+    if (!moving) {
+      if (canMove) play();
+      return;
+    }
+    studio.settle();
+    setPlaying(false);
+  }
+
+  function enter() {
+    setBare(true);
+    // Phones may refuse, and the controls are gone either way.
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+
+  function step(by: number) {
+    const at = study ? STUDIES.indexOf(study) : -1;
+    const next = STUDIES[(at + by + STUDIES.length) % STUDIES.length];
+    if (next) studio.openStudy(next);
+  }
+
+  // A tablet held upright has room for one of the two.
+  const libraryOpen =
+    layout === 'side' ? (showsLibrary ?? roomy) : !showsTimeline && (showsLibrary ?? true);
+  const toggleLibrary = () => {
+    if (layout === 'stack' && !libraryOpen) setShowsTimeline(false);
+    setShowsLibrary(!libraryOpen);
+  };
+  const shortcuts: Shortcut[] = [
+    { key: ' ', cap: 'Space', name: 'Play or pause', run: toggleMotion },
+    { key: 'v', name: 'Vary', run: () => studio.vary(newSeed()) },
+    { key: 's', name: 'Shuffle', run: () => studio.shuffle(newSeed()) },
+    { key: '[', name: 'Previous study', run: () => step(-1) },
+    { key: ']', name: 'Next study', run: () => step(1) },
+    { key: 'l', name: 'Show or hide the library', run: toggleLibrary },
+    { key: 't', name: 'Show or hide the timeline', run: () => setShowsTimeline(!showsTimeline) },
+    {
+      key: 'k',
+      name: 'Add or remove a key of the chosen setting',
+      run: () => {
+        if (!selection || !trackOf(composition, selection.path)?.keys.length) return;
+        const position = playhead.get();
+        studio.editWhole(`key ${selection.path}`, (now) =>
+          toggleKeys(now, [selection.path], position),
+        );
+      },
+    },
+    { key: 'h', name: 'Show or hide the controls', run: () => (bare ? leave() : setBare(true)) },
+    { key: 'f', name: 'Full screen', run: () => (bare ? leave() : enter()) },
+    { key: '?', name: 'This list', run: () => setHelps(true) },
+  ];
+  const shortcutState = useShortcuts(shortcuts);
+
+  const stem = () => fileStem(study, composition.seed, encode(whole()) !== encode(studio.base));
+
+  /** Make a file that takes a while, which can be canceled, and save it. */
+  async function make(
+    file: string,
+    work: (signal: AbortSignal) => Promise<Blob>,
+    problem: string,
+  ): Promise<void> {
+    const controller = new AbortController();
+    job.current = controller;
+    setProgress(0);
+    setMessage('');
+    try {
+      download(await work(controller.signal), file);
+      setMessage(`Saved ${file}.`);
+    } catch (error) {
+      setMessage(
+        controller.signal.aborted
+          ? 'Canceled. Nothing was saved.'
+          : error instanceof FilmError
+            ? error.message
+            : problem,
+      );
+    } finally {
+      setProgress(null);
+    }
+  }
 
   const save: SaveActions = {
     progress,
@@ -210,32 +367,32 @@ export function App() {
       const canvas = document.querySelector('.artwork canvas');
       return (canvas && canvas.clientWidth / canvas.clientHeight) || 1;
     },
-    async savePng(size: PngSize, ratio: number) {
-      const controller = new AbortController();
-      job.current = controller;
-      setProgress(0);
-      setMessage('');
-      const file = `${stem()}.png`;
-      try {
-        const blob = await pngBlob(current(), size, ratio, setProgress, controller.signal);
-        download(blob, file);
-        setMessage(`Saved ${file}.`);
-      } catch {
-        setMessage(
-          controller.signal.aborted
-            ? 'Canceled. Nothing was saved.'
-            : 'Your browser could not create the PNG. Try a smaller size, or save the SVG.',
-        );
-      } finally {
-        setProgress(null);
-      }
+    savePng: (longest, ratio, clear) =>
+      make(
+        `${stem()}.png`,
+        (signal) =>
+          pngBlob(
+            { composition: still(), rest: whole(), longest, ratio, clear },
+            setProgress,
+            signal,
+          ),
+        'Your browser could not create the PNG. Try a smaller size, or save the SVG.',
+      ),
+    saveFilm(request) {
+      const { format } = request;
+      make(
+        `${stem()}${format === 'png' ? '-frames.zip' : `.${format}`}`,
+        (signal) => film({ ...request, composition }, setProgress, signal),
+        'Your browser could not create the animation. Try a smaller size or another format.',
+      );
     },
     async saveSvg(ratio: number) {
       const file = `${stem()}.svg`;
       setMessage('');
       setTracing(true);
       try {
-        download(svgBlob(await traceSvg(current(), ratio, `${name}, made with Moiré`)), file);
+        const svg = await traceSvg(still(), ratio, `${name}, made with Moiré`, whole());
+        download(svgBlob(svg), file);
         setMessage(`Saved ${file}.`);
       } catch {
         setMessage('Your browser could not create the SVG. Try the PNG instead.');
@@ -245,7 +402,7 @@ export function App() {
     },
     async copyLink() {
       const { origin, pathname } = window.location;
-      const link = `${origin}${pathname}#${addressOf(current())}`;
+      const link = `${origin}${pathname}#${addressOf(whole())}`;
       try {
         await navigator.clipboard.writeText(link);
         setMessage('Link copied. It opens exactly this artwork.');
@@ -257,14 +414,10 @@ export function App() {
     cancel: () => job.current?.abort(),
   };
 
+  /** Files are made on after the panel is closed, so its button tells how far they are. */
+  const saving = progress === null ? 'Save' : `Saving ${Math.round(progress * 100)}%`;
   const actions = (
     <div className="actions">
-      {layout !== 'tabs' && (
-        <button type="button" className="action" onClick={toggleMotion} disabled={!canMove}>
-          {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-          {moving ? 'Pause' : 'Play'}
-        </button>
-      )}
       <button type="button" className="action" onClick={() => studio.vary(newSeed())}>
         <WandSparkles aria-hidden="true" />
         Vary
@@ -277,7 +430,7 @@ export function App() {
         <Popover.Root>
           <Popover.Trigger className="action solid">
             <Download aria-hidden="true" />
-            Save
+            {saving}
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Positioner
@@ -289,7 +442,7 @@ export function App() {
             >
               <Popover.Popup className="popup">
                 <Popover.Title className="popup-title">Save</Popover.Title>
-                <SavePanel composition={composition} save={save} />
+                <SavePanel studio={studio} save={save} />
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>
@@ -304,9 +457,21 @@ export function App() {
   const brand = (
     <div className="brand">
       <Name className="brand-name">Moiré</Name>
-      <a className="source" href={SOURCE}>
-        Source code
-      </a>
+      {layout === 'tabs' && (
+        <>
+          <button type="button" className="source" onClick={enter}>
+            Full screen
+          </button>
+          {touch && (
+            <button type="button" className="source" onClick={() => setHelps(true)}>
+              Help
+            </button>
+          )}
+          <a className="source" href={SOURCE}>
+            Source code
+          </a>
+        </>
+      )}
     </div>
   );
 
@@ -325,36 +490,94 @@ export function App() {
             <RotateCcw aria-hidden="true" />
           </IconButton>
           <IconButton label="Hide controls" onClick={() => setBare(true)}>
-            <Maximize aria-hidden="true" />
+            <EyeOff aria-hidden="true" />
           </IconButton>
+          {layout !== 'tabs' && (
+            <IconButton label="Full screen" onClick={enter}>
+              <Maximize aria-hidden="true" />
+            </IconButton>
+          )}
+          {/* With a mouse the buttons are small enough for it. On phones it is in the library. */}
+          {(layout !== 'tabs' || !touch) && (
+            <IconButton label="Help" onClick={() => setHelps(true)}>
+              <CircleHelp aria-hidden="true" />
+            </IconButton>
+          )}
         </div>
       </div>
       <Title key={name} ref={title} name={name} composition={composition} />
       <p className="note">
-        {isEdited && study && <span className="edited">Edited. </span>}
+        {isEdited && (study || own) && <span className="edited">Edited. </span>}
         {noteOf(study, composition, isEdited)}
       </p>
     </header>
   );
 
-  const studies = (
-    <nav className="strip" aria-label="Studies" ref={strip}>
-      {STUDIES.map((item) => (
-        <button
-          type="button"
-          key={item.id}
-          className="study"
-          aria-pressed={item === study}
-          onClick={() => studio.openStudy(item)}
-        >
-          <Picture composition={item.composition} width={88} height={66} zoom={1.5} />
-          <span>{item.name}</span>
-        </button>
-      ))}
-    </nav>
+  const shelf = (
+    <Library
+      ref={library}
+      studio={studio}
+      name={name}
+      own={own}
+      isOwn={isOwn}
+      onPick={(id, made) => {
+        setPicked({ id, base: made });
+        studio.openArtwork(made);
+      }}
+      onMessage={setMessage}
+    />
   );
 
-  const section = { studio, target, onTarget: setWanted };
+  const timeline = (
+    <Timeline
+      studio={studio}
+      selection={selection}
+      onSelect={setSelection}
+      onScrub={hold}
+      full={full}
+      onFull={setFull}
+      onMessage={setMessage}
+      onPlay={play}
+    />
+  );
+
+  const playButton = (
+    <button
+      type="button"
+      className="tool play"
+      aria-label={moving ? 'Pause' : 'Play'}
+      onClick={toggleMotion}
+      disabled={!canMove}
+    >
+      {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+      <span className="play-word">{moving ? 'Pause' : 'Play'}</span>
+    </button>
+  );
+
+  const dock = (
+    <div className="dock">
+      <button type="button" className="tool" aria-expanded={libraryOpen} onClick={toggleLibrary}>
+        <Images aria-hidden="true" />
+        Library
+      </button>
+      {playButton}
+      {animated && <Clock studio={studio} />}
+      <span className="spacer" />
+      <button
+        type="button"
+        className="tool"
+        aria-expanded={showsTimeline}
+        onClick={() => setShowsTimeline(!showsTimeline)}
+      >
+        <ChartNoAxesGantt aria-hidden="true" />
+        Timeline
+      </button>
+    </div>
+  );
+
+  const keying = layout === 'tabs' ? Boolean(composition.motion?.tracks.length) : showsTimeline;
+  const onKey = keying ? setSelection : undefined;
+  const section = { studio, target, onTarget: setWanted, onKey };
   const choosePlate = { id: plate, onPlate: setPlate };
 
   return (
@@ -364,6 +587,7 @@ export function App() {
         className="app"
         data-layout={layout}
         data-bare={bare || undefined}
+        data-library={(!bare && libraryOpen) || undefined}
         data-composition={encode(composition)}
       >
         <main className="sheet">
@@ -371,6 +595,7 @@ export function App() {
           <Artwork
             studio={studio}
             playing={moving}
+            full={full}
             calm={calm}
             target={target}
             stage={stage}
@@ -378,14 +603,29 @@ export function App() {
             onFail={() =>
               setMessage('Your browser could not draw this artwork. Change a setting to try again.')
             }
+            onEnd={hold}
           />
-          <p className="status" role="status">
-            {message || (tracing && 'Tracing the SVG…')}
+          <p ref={status} className="status" role="status">
+            {notice.text ||
+              (tracing && 'Tracing the SVG…') ||
+              (progress !== null && 'Saving. You can go on meanwhile.')}
+            {notice.undo && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  notice.undo?.();
+                  setNotice({ text: '' });
+                }}
+              >
+                Undo
+              </button>
+            )}
           </p>
           {isBrandHidden && (
             <div className="overlay">
               {bare && (
-                <button ref={unhide} type="button" onClick={() => setBare(false)}>
+                <button ref={unhide} type="button" onClick={leave}>
                   <Eye aria-hidden="true" />
                   Show controls
                 </button>
@@ -400,15 +640,21 @@ export function App() {
         </main>
         {!bare && layout !== 'tabs' && (
           <>
-            {studies}
+            {libraryOpen && shelf}
+            <div className="shelf-below">
+              {showsTimeline && timeline}
+              {dock}
+            </div>
             <section className="panel" aria-label="Controls">
               {heading}
               <div className="sections">
                 <div className="column">
                   <FormSection {...section} />
-                  <ColorSection studio={studio} />
+                  <ColorSection studio={studio} onKey={onKey} />
+                  {layout === 'stack' && <FinishSection studio={studio} onKey={onKey} />}
                 </div>
                 <PlateSection {...section} {...choosePlate} withColor />
+                {layout === 'side' && <FinishSection studio={studio} onKey={onKey} />}
               </div>
               <footer className="footer">{actions}</footer>
             </section>
@@ -427,7 +673,7 @@ export function App() {
               <Tabs.Panel value="studies" className="page">
                 <p className="note">{noteOf(study, composition, isEdited)}</p>
                 {actions}
-                {studies}
+                {shelf}
                 {brand}
               </Tabs.Panel>
               <Tabs.Panel value="form" className="page">
@@ -437,26 +683,30 @@ export function App() {
                 <PlateSection {...section} {...choosePlate} withColor={false} />
               </Tabs.Panel>
               <Tabs.Panel value="color" className="page">
-                <ColorSection studio={studio}>
-                  {(['a', 'b'] as const).map((id) => (
+                <ColorSection studio={studio} onKey={onKey}>
+                  {PLATE_IDS.map((id) => (
                     <div key={id} className="plate-inks">
                       <h4>
                         Plate {id.toUpperCase()}
                         {!composition[id].on && ' is off'}
                       </h4>
-                      {composition[id].on && <PlateColor studio={studio} id={id} />}
+                      {composition[id].on && <PlateColor studio={studio} id={id} onKey={onKey} />}
                     </div>
                   ))}
                 </ColorSection>
+                <FinishSection studio={studio} onKey={onKey} />
+              </Tabs.Panel>
+              <Tabs.Panel value="motion" className="page">
+                {timeline}
               </Tabs.Panel>
               <Tabs.Panel value="save" className="page">
-                <SavePanel composition={composition} save={save} />
+                <SavePanel studio={studio} save={save} />
               </Tabs.Panel>
             </div>
             <Tabs.List className="tabs">
               <Tabs.Tab value="studies" className="tab">
                 <Images aria-hidden="true" />
-                Studies
+                Library
               </Tabs.Tab>
               <Tabs.Tab value="form" className="tab">
                 <Shapes aria-hidden="true" />
@@ -470,13 +720,31 @@ export function App() {
                 <Blend aria-hidden="true" />
                 Color
               </Tabs.Tab>
+              <Tabs.Tab value="motion" className="tab">
+                <ChartNoAxesGantt aria-hidden="true" />
+                Motion
+              </Tabs.Tab>
               <Tabs.Tab value="save" className="tab">
                 <Download aria-hidden="true" />
-                Save
+                {progress === null ? (
+                  'Save'
+                ) : (
+                  <span>
+                    <span className="visually-hidden">Saving </span>
+                    {Math.round(progress * 100)}%
+                  </span>
+                )}
               </Tabs.Tab>
             </Tabs.List>
           </Tabs.Root>
         )}
+        <ShortcutHelp
+          shortcuts={shortcuts}
+          state={shortcutState}
+          open={helps}
+          onOpenChange={setHelps}
+          source={SOURCE}
+        />
       </div>
     </Tooltip.Provider>
   );

@@ -117,15 +117,36 @@ svg {
 }
 
 .app[data-layout='side'] {
-  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 21.5rem;
+  grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr) 21.5rem;
 }
 
-.app[data-layout='side'] .panel {
-  grid-area: 1 / 2 / 3 / 3;
+.app[data-layout='side'] > .sheet {
+  grid-area: 1 / 2;
+}
+
+.app[data-layout='side'] > .library {
+  grid-area: 1 / 1 / 3;
+  width: 12.5rem;
+}
+
+.app[data-layout='side'] > .shelf-below {
+  grid-area: 2 / 2;
+}
+
+.app[data-layout='side'] > .panel {
+  grid-area: 1 / 3 / 3;
 }
 
 .app[data-layout='stack'] {
-  grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr);
+}
+
+.app[data-layout='stack'] > .shelf-below {
+  grid-row: 2;
+}
+
+.shelf-below {
+  min-width: 0;
 }
 
 .app[data-layout='tabs'] {
@@ -145,8 +166,33 @@ svg {
   }
 }
 
+/* Too low for the artwork above its controls, for example at 400% zoom: the page scrolls instead. */
+@media (max-height: 29rem) and (max-width: 559px) {
+  .app[data-layout='tabs'] {
+    grid-template-rows: max(8rem, 50dvh) auto;
+    overflow-y: auto;
+  }
+
+  .app[data-layout='tabs'] .pages {
+    flex: none;
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .app[data-layout='tabs'] .tabs {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    background: var(--ground);
+  }
+}
+
 .app[data-bare] {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.app[data-bare] > .sheet {
+  grid-area: 1 / 1;
 }
 
 /* ---------------------------------------------------------------- Artwork */
@@ -246,85 +292,130 @@ svg {
   outline-offset: -4px;
 }
 
-/* ---------------------------------------------------------------- Studies */
+/* ---------------------------------------------------------------- Library */
 
-.strip {
+.library {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.library-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.375rem;
+  align-items: center;
+  padding: 0.625rem 0.625rem 0.5rem;
+}
+
+.library-tools .search {
+  grid-column: 1 / -1;
+}
+
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.search svg {
+  position: absolute;
+  left: 0.5rem;
+  width: 0.9375rem;
+  height: 0.9375rem;
+  color: var(--quiet);
+  pointer-events: none;
+}
+
+.search input,
+select {
+  min-width: 0;
+  width: 100%;
+  height: max(var(--target), 2rem);
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: inherit;
+}
+
+.search input {
+  padding-left: 1.75rem;
+}
+
+.search input::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+.search input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
+.shelf {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: 0.625rem 0.375rem;
+  padding: 0.25rem 0.625rem 0.75rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.shelf .hint {
+  grid-column: 1 / -1;
+}
+
+.app[data-layout='stack'] > .library {
+  grid-row: 3;
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.app[data-layout='stack'] .library-tools {
+  flex: 0 0 11rem;
+  align-content: center;
+}
+
+.app[data-layout='stack'] .shelf {
   display: flex;
   gap: 0.375rem;
-  padding: 0.5rem 0.5rem 0.625rem;
-  overflow-x: auto;
+  padding: 0.5rem 2.5rem 0.5rem 0;
+  overflow: auto hidden;
   scrollbar-width: none;
   scroll-padding: 0 3rem;
-  min-width: 0;
-}
-
-/* With a pointer, all studies fit in one row and show their names while pointed at. */
-@media (hover: hover) {
-  .app[data-layout='side'] .strip {
-    gap: 2px;
-    padding: 2px 0 0;
-    overflow: visible;
-  }
-
-  .app[data-layout='side'] .study {
-    position: relative;
-    flex: 1 1 0;
-    gap: 0;
-  }
-
-  .app[data-layout='side'] .study .picture {
-    width: 100%;
-  }
-
-  .app[data-layout='side'] .study span {
-    position: absolute;
-    z-index: 2;
-    bottom: calc(100% + 2px);
-    left: 0;
-    padding: 0.25rem 0.5rem;
-    background: var(--text);
-    color: var(--ground);
-    font-size: 0.8125rem;
-    font-stretch: 100%;
-    font-weight: 600;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 100ms ease-out;
-  }
-
-  .app[data-layout='side'] .study:nth-last-child(-n + 3) span {
-    left: auto;
-    right: 0;
-  }
-
-  .app[data-layout='side'] .study:is(:hover, :focus-visible) span {
-    opacity: 1;
-  }
-}
-
-.app[data-layout='stack'] .strip {
   mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent);
 }
 
-.study {
+.app[data-layout='stack'] .shelf > * {
   flex: 0 0 5.5rem;
-  display: grid;
-  gap: 0.3125rem;
-  text-align: left;
-  color: var(--quiet);
-  white-space: nowrap;
-  font-size: 0.75rem;
 }
 
-.app[data-layout='stack'] .study:last-child {
-  margin-right: 2.5rem;
+.study {
+  min-width: 0;
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  text-align: left;
+  color: var(--quiet);
+  font-size: 0.75rem;
 }
 
 .study span {
   font-stretch: 88%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .study .picture {
+  width: 100%;
   outline: 0 solid var(--text);
   outline-offset: -3px;
   transition: outline-width 120ms ease-out;
@@ -341,6 +432,39 @@ svg {
 
 .study:focus-visible {
   outline-offset: 0;
+}
+
+.kept {
+  position: relative;
+  min-width: 0;
+  display: grid;
+}
+
+.kept .study span {
+  padding-right: 1.25rem;
+}
+
+.more {
+  position: absolute;
+  right: -0.25rem;
+  bottom: -0.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  display: grid;
+  place-items: center;
+}
+
+@media (pointer: coarse) {
+  .kept .study span {
+    padding-right: 2rem;
+  }
+
+  .more {
+    width: 2.75rem;
+    height: 2.75rem;
+    right: -0.75rem;
+    bottom: -0.875rem;
+  }
 }
 
 .picture {
@@ -373,6 +497,14 @@ svg {
   display: flex;
   align-items: baseline;
   gap: 0.75rem;
+}
+
+/* As tall as every other target on a touch screen, and wide enough for a finger. */
+.brand .source {
+  min-width: var(--target);
+  min-height: var(--target);
+  display: inline-flex;
+  align-items: center;
 }
 
 .brand-name {
@@ -509,7 +641,11 @@ svg {
 
 /* Side by side below the artwork on tablets held upright. */
 .app[data-layout='stack'] .panel {
-  max-height: 34rem;
+  max-height: min(34rem, 47dvh);
+}
+
+.app[data-layout='stack'] .shelf-below:has(.timeline) ~ .panel {
+  max-height: min(27rem, 40dvh);
 }
 
 .app[data-layout='stack'] .heading {
@@ -716,7 +852,7 @@ svg {
   outline-offset: 2px;
 }
 
-/* Where the study itself sets this value. */
+/* Where the study itself sets this value. Diamonds are for keys on the timeline. */
 .origin {
   position: absolute;
   top: 50%;
@@ -725,7 +861,57 @@ svg {
   translate: -50% -50%;
   background: var(--ground);
   border: 1px solid var(--text);
-  rotate: 45deg;
+  border-radius: 50%;
+}
+
+.reset {
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-height: var(--target);
+  text-align: left;
+  font-weight: 600;
+}
+
+.reset svg {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  stroke-width: 2.5;
+}
+
+.row[data-marked] {
+  grid-template-columns: 5.25rem minmax(0, 1fr) 3.5rem 1.5rem;
+  column-gap: 0.5rem;
+}
+
+.key-button {
+  width: 1.5rem;
+  min-height: 1.5rem;
+  height: var(--target);
+  display: grid;
+  place-items: center;
+}
+
+.key-button svg {
+  width: 0.6875rem;
+  height: 0.6875rem;
+  stroke-width: 2.25;
+  color: var(--line);
+}
+
+.key-button:is(:hover, [data-state='moves'], [data-state='key']) svg {
+  color: var(--text);
+}
+
+.key-button[data-state='key'] svg {
+  fill: currentColor;
+}
+
+.link {
+  min-height: 1.5rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .reading {
@@ -777,6 +963,17 @@ svg {
 
 .position {
   grid-template-columns: 5.25rem minmax(0, 1fr) 3.5rem 3.5rem;
+}
+
+.position[data-marked] {
+  grid-template-columns: 5.25rem minmax(0, 1fr) 3.25rem 3.25rem 1.5rem;
+}
+
+/* The narrowest phones have room for the picture on the button, but not for its word. */
+@media (max-width: 349px) {
+  .position[data-marked] .grab span {
+    display: none;
+  }
 }
 
 .position .wide {
@@ -885,6 +1082,10 @@ svg {
   align-items: center;
 }
 
+.color-row:has(> .key-button) {
+  grid-template-columns: 5.25rem minmax(0, 1fr) 1.5rem;
+}
+
 .color-row .option {
   padding: 0 0.25rem;
 }
@@ -946,6 +1147,426 @@ svg {
   margin-top: 0.75rem;
 }
 
+/* ---------------------------------------------------------------- Timeline */
+
+.dock,
+.timeline-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.25rem;
+  padding: 0 0.375rem;
+  min-height: 2.5rem;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.tool {
+  min-height: max(var(--target), 2rem);
+  padding: 0 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tool svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tool:is([aria-expanded='true'], [aria-pressed='true']) {
+  box-shadow: inset 0 -2px 0 var(--text);
+}
+
+.tool[data-popup-open] {
+  background: var(--text);
+  color: var(--ground);
+}
+
+.play {
+  min-width: 5.25rem;
+}
+
+.clock {
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock span {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.timeline {
+  border-bottom: 1px solid var(--faint);
+}
+
+.timeline.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.375rem 0.5rem 0.875rem;
+}
+
+.timeline.empty p {
+  color: var(--quiet);
+  max-width: 30rem;
+}
+
+.setting {
+  min-height: var(--target);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.setting .reading {
+  width: 3.5rem;
+}
+
+.timeline-tools .setting {
+  margin-left: 0.5rem;
+}
+
+.setting select {
+  width: 7rem;
+}
+
+.warning {
+  padding: 0.25rem 0.875rem;
+  border-top: 1px solid var(--faint);
+}
+
+.warning .link {
+  margin-left: 0.375rem;
+}
+
+.timeline-body {
+  display: flex;
+  min-height: 6.5rem;
+  max-height: 15rem;
+  border-top: 1px solid var(--faint);
+}
+
+.lanes {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding: 0 1rem 0.5rem 0.25rem;
+}
+
+.lanes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lane-row {
+  display: grid;
+  grid-template-columns: 10.5rem minmax(0, 1fr);
+  column-gap: 0.75rem;
+  align-items: stretch;
+  height: max(var(--target), 1.75rem);
+}
+
+.lane-row[data-idle] {
+  opacity: 0.6;
+}
+
+.ruler-row {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--ground);
+}
+
+.lane-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.lane-toggle {
+  width: max(1.75rem, var(--target));
+  height: 100%;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.lane-toggle svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+
+.lane-toggle[aria-pressed='false'],
+.lane-toggle[aria-pressed='false'] + .lane-label {
+  color: var(--quiet);
+}
+
+.lane-label {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lane-label[aria-pressed='true'] {
+  font-weight: 700;
+}
+
+.lane {
+  position: relative;
+  border-bottom: 1px solid var(--faint);
+}
+
+.lane-row[data-selected] .lane {
+  border-bottom-color: var(--text);
+}
+
+.trace,
+.tint {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tint {
+  top: 35%;
+  height: 30%;
+}
+
+.trace path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.lane-row[data-selected] .trace path {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.key {
+  position: absolute;
+  top: 0;
+  width: 1.5rem;
+  height: 100%;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.key::before {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  rotate: 45deg;
+  background: var(--ground);
+  border: 2px solid var(--text);
+}
+
+.key[data-hold]::before {
+  rotate: 0deg;
+}
+
+.key[aria-pressed='true']::before {
+  background: var(--text);
+}
+
+.lane-toggle:focus-visible,
+.lane-label:focus-visible,
+.key:focus-visible,
+.hand:focus-visible {
+  outline-offset: -2px;
+}
+
+.ruler {
+  position: relative;
+  cursor: ew-resize;
+  touch-action: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.mark {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding-left: 0.25rem;
+  border-left: 1px solid var(--faint);
+  color: var(--quiet);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.hand {
+  position: absolute;
+  top: 0;
+  left: calc(var(--at, 0) * 100%);
+  width: 1.5rem;
+  height: 100%;
+  translate: -50% 0;
+}
+
+.hand::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0.25rem;
+  width: 0.625rem;
+  height: calc(100% - 0.25rem);
+  translate: -50% 0;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
+
+/* The line runs down over every lane. */
+.hand::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 2px;
+  height: calc(var(--tracks) * max(var(--target), 1.75rem));
+  translate: -50% 0;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.detail {
+  flex: none;
+  width: clamp(15.5rem, 44%, 24rem);
+  container-type: inline-size;
+  padding: 0.375rem 0.75rem 0.75rem;
+  border-left: 1px solid var(--faint);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+}
+
+.detail-head > :first-child {
+  flex: 1;
+  margin: 0;
+  font-weight: 700;
+}
+
+.detail .choice {
+  margin-bottom: 0.25rem;
+}
+
+.detail .choice .option {
+  padding: 0 0.25rem;
+}
+
+.key-detail .button {
+  width: 100%;
+  min-height: max(var(--target), 2rem);
+  margin: 0.375rem 0;
+}
+
+/* The curve beside the numbers where there is room, and below them elsewhere. */
+@container (min-width: 20rem) {
+  .key-detail {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 1rem;
+  }
+
+  .key-detail .curve {
+    grid-template-columns: 1fr;
+    align-content: start;
+    gap: 0.25rem;
+    padding: 0.25rem 0;
+  }
+
+  .key-detail .curve svg {
+    height: 6.5rem;
+  }
+}
+
+.curve {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.375rem 0;
+}
+
+.curve svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  border: 1px solid var(--faint);
+  touch-action: none;
+}
+
+.curve path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.curve .curve-frame,
+.curve .curve-arm {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+/* The wide edge cannot be seen, but it can be taken hold of. */
+.curve circle {
+  fill: var(--text);
+  stroke: transparent;
+  stroke-width: 20px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: all;
+  cursor: grab;
+}
+
+.curve-numbers {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  align-items: center;
+  gap: 0 0.5rem;
+}
+
+.curve-numbers span {
+  color: var(--quiet);
+}
+
+.curve-numbers .number {
+  padding-right: 0.25rem;
+}
+
 /* ---------------------------------------------------------------- Actions */
 
 .footer {
@@ -964,10 +1585,18 @@ svg {
   font-weight: 600;
 }
 
+.status .link {
+  margin-left: 0.5rem;
+}
+
 .actions {
   display: grid;
   grid-auto-flow: column;
+  /* The same width while a button counts up, since its open panel hangs on to it. */
+  grid-auto-columns: minmax(0, 1fr);
   margin: 0.375rem 0 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   border: 1px solid var(--text);
 }
 
@@ -1009,11 +1638,114 @@ svg {
 }
 
 .source {
+  text-decoration: underline;
   color: var(--quiet);
   text-underline-offset: 0.2em;
 }
 
 /* ---------------------------------------------------------------- Popups */
+
+.menu {
+  width: 17rem;
+  max-height: min(26rem, var(--available-height));
+  overflow-y: auto;
+  padding: 0.375rem;
+}
+
+.menu .popup-title {
+  padding: 0.375rem 0.5rem 0;
+}
+
+.menu-item {
+  width: 100%;
+  min-height: max(var(--target), 2rem);
+  padding: 0.3125rem 0.5rem;
+  display: grid;
+  align-content: center;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item span {
+  color: var(--quiet);
+}
+
+.menu-item strong {
+  font-weight: 600;
+}
+
+.menu-item[data-disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.menu-item:is([data-highlighted], :hover):not([data-disabled]) {
+  background: var(--faint);
+  outline: 0;
+}
+
+.menu-item:is([data-highlighted], :hover) span {
+  color: var(--text);
+}
+
+.menu-line {
+  height: 1px;
+  margin: 0.375rem 0.5rem;
+  background: var(--faint);
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: var(--ground);
+  opacity: 0.7;
+}
+
+.dialog {
+  position: fixed;
+  z-index: 10;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 25rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.dialog .popup-title {
+  margin: 0;
+}
+
+.dialog .switch {
+  width: fit-content;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.keys {
+  margin: 0;
+}
+
+.keys > div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  padding: 0.25rem 0;
+  border-top: 1px solid var(--faint);
+}
+
+.keys > [data-off] {
+  color: var(--quiet);
+  text-decoration: line-through;
+}
+
+.keys dd {
+  margin: 0;
+}
+
+kbd {
+  font: inherit;
+  font-weight: 700;
+}
 
 .positioner {
   z-index: 10;
@@ -1021,6 +1753,8 @@ svg {
 
 .popup {
   width: 19rem;
+  /* Behind a solid popup that scrolls, Chromium leaves out more of the artwork than it covers. */
+  opacity: 0.999;
   max-width: calc(100vw - 1rem);
   padding: 0.875rem;
   background: var(--ground);
@@ -1150,6 +1884,24 @@ svg {
   min-height: max(var(--target), 2rem);
 }
 
+.save .option {
+  padding: 0 0.375rem;
+}
+
+.film-empty {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.film-sum {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.save-actions > :only-child {
+  grid-column: 1 / -1;
+}
+
 .save-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1196,9 +1948,11 @@ svg {
   order: 2;
 }
 
-.pocket .icon-button {
-  width: 2.75rem;
-  height: 2.75rem;
+@media (pointer: coarse) {
+  .pocket .icon-button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
 }
 
 .pocket .title {
@@ -1214,6 +1968,25 @@ svg {
   mask-image: linear-gradient(#000 calc(100% - 1rem), transparent);
 }
 
+/* The buttons stay in reach below the choices, where that leaves room for them. */
+@media (min-height: 741px) {
+  .pages .save-actions {
+    position: sticky;
+    bottom: -1rem;
+    z-index: 3;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    margin-bottom: -1rem;
+    padding: 0.5rem 0 1rem;
+    background: var(--ground);
+  }
+
+  .pages .save-actions .button {
+    grid-column: auto;
+  }
+}
+
 .pages .note {
   min-height: 0;
 }
@@ -1227,16 +2000,60 @@ svg {
   padding-top: 0;
 }
 
-.pocket .strip {
-  display: grid;
+.pocket .library-tools {
+  padding: 0.5rem 0;
+}
+
+.pocket .shelf {
   grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
   gap: 0.625rem 0.5rem;
-  padding: 0.5rem 0;
+  padding: 0.25rem 0;
   overflow: visible;
 }
 
-.pocket .study .picture {
-  width: 100%;
+.pocket .timeline {
+  border: 0;
+}
+
+.pocket .timeline-tools {
+  padding: 0;
+  gap: 0.25rem;
+}
+
+.pocket .timeline-tools .setting:first-of-type {
+  margin-left: 0;
+}
+
+.pocket .timeline-tools .spacer {
+  display: none;
+}
+
+.pocket .timeline.empty,
+.pocket .warning {
+  padding: 0.5rem 0;
+}
+
+.pocket .timeline-body {
+  display: block;
+  max-height: none;
+}
+
+/* The page around it scrolls instead. */
+.pocket .lanes {
+  overflow: visible;
+  padding: 0 0.75rem 0.5rem 0;
+}
+
+.pocket .lane-row {
+  grid-template-columns: 7.75rem minmax(0, 1fr);
+}
+
+.pocket .detail {
+  width: auto;
+  max-width: 24rem;
+  padding: 0.375rem 0;
+  border: 0;
+  border-top: 1px solid var(--faint);
 }
 
 .pocket .pictures {
@@ -1271,6 +2088,85 @@ svg {
   outline-offset: -3px;
 }
 
+/* ---------------------------------------------------------------- Colors chosen by the reader */
+
+@media (forced-colors: active) {
+  /* These show the artwork itself, or its colors. */
+  .picture,
+  .palette,
+  .palette span,
+  .ink,
+  .ink span,
+  .tint {
+    forced-color-adjust: none;
+  }
+
+  .glyph,
+  .track,
+  .thumb,
+  .switch-thumb,
+  .hand::before,
+  .hand::after,
+  .key[aria-pressed='true']::before,
+  .fill {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .fill,
+  .hand::before,
+  .hand::after {
+    background: Highlight;
+  }
+
+  .option[data-checked],
+  .grab[data-pressed],
+  .tool[data-popup-open] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .option[data-checked] .glyph {
+    background: HighlightText;
+  }
+
+  .key-button svg {
+    color: CanvasText;
+  }
+
+  .study .picture {
+    outline-color: Highlight;
+  }
+
+  .pictures .option-name,
+  .popup,
+  .status,
+  .overlay,
+  .tooltip {
+    border: 1px solid CanvasText;
+  }
+
+  .button,
+  .action {
+    border: 1px solid ButtonText;
+  }
+
+  .tool:is([aria-expanded='true'], [aria-pressed='true']),
+  .tab[data-active] {
+    text-decoration: underline 3px;
+  }
+
+  .trace path,
+  .curve path {
+    stroke: CanvasText;
+  }
+
+  .curve circle {
+    fill: CanvasText;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1278,4 +2174,13 @@ svg {
     /* biome-ignore lint/complexity/noImportantStyles: must win over every transition. */
     transition-duration: 0.01ms !important;
   }
+}
+
+.mishap {
+  max-width: 34rem;
+  margin: 18vh auto;
+  padding: 0 1.5rem;
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
 }

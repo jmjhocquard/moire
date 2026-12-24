@@ -1,18 +1,23 @@
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import type { Composition } from '../engine/composition';
+import { evaluate } from '../engine/timeline';
 import { describeArtwork } from './copy';
 import { dragged, type Target } from './drag';
+import { useShown } from './playhead';
 import { createStage, type Stage } from './stage';
 import type { Studio } from './useStudio';
 
 interface ArtworkProps {
   studio: Studio;
   playing: boolean;
+  /** Play a motion at its own speed even if it flashes. */
+  full: boolean;
   calm: boolean;
   target: Target | null;
   stage: RefObject<Stage | null>;
   onFrame(shown: Composition): void;
   onFail(): void;
+  onEnd(): void;
 }
 
 /** Fingers on the artwork, and the artwork they took hold of. */
@@ -33,26 +38,35 @@ function gauge(points: Hold['points']) {
   };
 }
 
-const TARGET_NAMES: Record<Target, string> = { form: 'Form', a: 'Plate A', b: 'Plate B' };
+const TARGET_NAMES: Record<Target, string> = {
+  form: 'Form',
+  a: 'Plate A',
+  b: 'Plate B',
+  c: 'Plate C',
+};
 
-export function Artwork({ studio, playing, calm, target, stage, onFrame, onFail }: ArtworkProps) {
-  const { composition, jumps, edit } = studio;
+export function Artwork(props: ArtworkProps) {
+  const { studio, playing, full, calm, target, stage, onFrame, onFail, onEnd } = props;
+  const { composition, jumps, edit, playhead } = studio;
+  const shown = useShown(studio);
   const canvas = useRef<HTMLCanvasElement>(null);
   const shade = useRef<HTMLCanvasElement>(null);
   const hold = useRef<Hold | null>(null);
   const lastJump = useRef(jumps);
   const isCalm = useRef(calm);
-  const report = useRef({ onFrame, onFail });
+  const report = useRef({ onFrame, onFail, onEnd });
   const [held, setHeld] = useState(false);
   isCalm.current = calm;
-  report.current = { onFrame, onFail };
+  report.current = { onFrame, onFail, onEnd };
 
   useEffect(() => {
     if (!canvas.current || !shade.current) return;
     const created = createStage(canvas.current, shade.current, {
+      playhead,
       isCalm: () => isCalm.current,
       onFrame: (shown) => report.current.onFrame(shown),
       onFail: () => report.current.onFail(),
+      onEnd: () => report.current.onEnd(),
     });
     stage.current = created;
     const observer = new ResizeObserver(created.resize);
@@ -62,7 +76,7 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame, onFail 
       created.dispose();
       stage.current = null;
     };
-  }, [stage]);
+  }, [stage, playhead]);
 
   useEffect(() => {
     stage.current?.show(composition, jumps !== lastJump.current);
@@ -70,12 +84,12 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame, onFail 
   }, [composition, jumps, stage]);
 
   // After `show`, because stopping takes the moment from the composition.
-  useEffect(() => stage.current?.play(playing), [playing, stage]);
+  useEffect(() => stage.current?.play(playing, full), [playing, full, stage]);
 
   function begin() {
     if (!hold.current) return;
     hold.current.start = gauge(hold.current.points);
-    hold.current.from = composition;
+    hold.current.from = evaluate(composition, playhead.get());
   }
 
   function grab(event: PointerEvent<HTMLCanvasElement>) {
@@ -114,7 +128,7 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame, onFail 
     } else begin();
   }
 
-  const spot = composition[target ?? 'form'];
+  const spot = shown[target ?? 'form'];
   return (
     <div className="artwork" data-held={held || undefined} data-fixed={!target || undefined}>
       <canvas

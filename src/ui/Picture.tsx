@@ -7,10 +7,26 @@ interface PictureProps {
   width: number;
   height: number;
   zoom?: number;
+  /** Where in its motion an animated artwork is shown, from 0 to 1. */
+  position?: number;
 }
 
-/** A small, still rendering of a composition. */
-export function Picture({ composition, width, height, zoom = 1 }: PictureProps) {
+/** Calls back once when an element is on screen, or about to scroll there. */
+function whenNear(element: Element, act: () => void): () => void {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      act();
+    },
+    { rootMargin: '160px' },
+  );
+  observer.observe(element);
+  return () => observer.disconnect();
+}
+
+/** A small, still rendering of a composition, drawn once it comes into view. */
+export function Picture({ composition, width, height, zoom = 1, position = 0 }: PictureProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   const across = Math.round(width * ratio);
@@ -20,10 +36,17 @@ export function Picture({ composition, width, height, zoom = 1 }: PictureProps) 
     const target = canvas.current;
     if (!target) return;
     delete target.dataset.drawn;
-    drawPicture(target, composition, zoom).then(() => {
-      target.dataset.drawn = 'true';
-    }, console.error);
-  }, [composition, zoom, across, down]);
+    let current = true;
+    const leave = whenNear(target, () => {
+      drawPicture(target, composition, { zoom, position }, () => current).then((drawn) => {
+        if (drawn) target.dataset.drawn = 'true';
+      }, console.error);
+    });
+    return () => {
+      current = false;
+      leave();
+    };
+  }, [composition, zoom, position, across, down]);
   return (
     <canvas
       ref={canvas}
@@ -47,7 +70,7 @@ export function Glyph({ name }: { name: FormKind | Pattern }) {
   return (
     <span
       className="glyph"
-      style={{ '--mask': mask || 'linear-gradient(transparent)' } as CSSProperties}
+      style={{ '--mask': mask || 'linear-gradient(#0002, #0002)' } as CSSProperties}
     />
   );
 }
