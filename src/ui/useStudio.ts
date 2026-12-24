@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import {
   type Composition,
   type Form,
@@ -22,15 +22,23 @@ interface Entry {
 interface State extends Entry {
   past: Entry[];
   future: Entry[];
-  /** Quick successive changes to one control count as a single step for Undo. */
+  /** Changes to one control in one press, or in quick succession, are a single step for Undo. */
   gesture: string;
+  press: number;
   at: number;
   /** Goes up when the whole picture changes at once, as opposed to one value moving. */
   jumps: number;
 }
 
 type Action =
-  | { type: 'edit'; change: (current: Composition) => Composition; gesture: string; at: number }
+  | {
+      type: 'edit';
+      change: (current: Composition) => Composition;
+      gesture: string;
+      /** Identifies the press of a pointer that makes the change, or 0. */
+      press: number;
+      at: number;
+    }
   | { type: 'open'; entry: Entry }
   | { type: 'jump'; change: (from: Entry) => Composition }
   | { type: 'settle' }
@@ -64,12 +72,11 @@ function reduce(state: State, { action, live }: Step): State {
     case 'edit': {
       const composition = normalize(action.change(now.composition), now.composition);
       if (isSame(composition, now.composition)) return state;
-      const continues =
-        state.gesture === action.gesture &&
-        action.at - state.at < GESTURE_MS &&
-        state.past.length > 0;
+      const { gesture, press, at } = action;
+      const together = (press > 0 && press === state.press) || at - state.at < GESTURE_MS;
+      const continues = state.gesture === gesture && together && state.past.length > 0;
       const history = continues ? { past: state.past, future: [] } : remember;
-      return { ...state, ...history, composition, gesture: action.gesture, at: action.at };
+      return { ...state, ...history, composition, gesture, press, at };
     }
     case 'open':
       return { ...state, ...remember, ...action.entry, gesture: '', jumps: state.jumps + 1 };
@@ -126,7 +133,7 @@ function readAddress(): Entry | null {
 
 function start(): State {
   const entry = readAddress() ?? fromStudy(FIRST);
-  return { ...entry, past: [], future: [], gesture: '', at: 0, jumps: 0 };
+  return { ...entry, past: [], future: [], gesture: '', press: 0, at: 0, jumps: 0 };
 }
 
 /** What the address says after `#`: the study's name while untouched, otherwise every value. */
@@ -135,10 +142,30 @@ export function addressOf(composition: Composition): string {
   return study ? study.id : encode(composition);
 }
 
+/** Numbers each press of a mouse button, pen or first finger. Returns 0 while nothing is pressed. */
+function usePress(): () => number {
+  const press = useRef({ count: 0, down: false });
+  useEffect(() => {
+    const follow = ({ type, isPrimary }: PointerEvent) => {
+      if (!isPrimary) return;
+      press.current.down = type === 'pointerdown';
+      if (press.current.down) press.current.count++;
+    };
+    const types = ['pointerdown', 'pointerup', 'pointercancel'] as const;
+    // Capture, so that this runs before the controls respond.
+    for (const type of types) window.addEventListener(type, follow, true);
+    return () => {
+      for (const type of types) window.removeEventListener(type, follow, true);
+    };
+  }, []);
+  return useCallback(() => (press.current.down ? press.current.count : 0), []);
+}
+
 /** `live` gives the moment on screen while the artwork moves, and null while it rests. */
 export function useStudio(live: () => number | null) {
   const [state, send] = useReducer(reduce, null, start);
   const { composition } = state;
+  const press = usePress();
   const dispatch = useCallback((action: Action) => send({ action, live: live() }), [live]);
 
   // Keep the address current, so reloading, bookmarking and sharing all bring the artwork back.
@@ -160,8 +187,8 @@ export function useStudio(live: () => number | null) {
 
   const edit = useCallback(
     (gesture: string, change: (current: Composition) => Composition) =>
-      dispatch({ type: 'edit', gesture, change, at: performance.now() }),
-    [dispatch],
+      dispatch({ type: 'edit', gesture, change, press: press(), at: performance.now() }),
+    [dispatch, press],
   );
   const editForm = useCallback(
     (change: Partial<Form>) =>

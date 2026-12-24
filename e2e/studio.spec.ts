@@ -339,6 +339,30 @@ test('undo and redo step through changes, from the buttons and the keyboard', as
   await expect(page.getByRole('heading', { name: 'Bathysphere' })).toBeVisible();
 });
 
+test('one press is one step for undo, even with a pause in the middle', async ({ page }) => {
+  await open(page, 'bathysphere');
+  const before = await composition(page);
+  const dragWithPause = async (box: { x: number; y: number }) => {
+    await page.mouse.move(box.x + 60, box.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 80, box.y + 6);
+    await expect.poll(() => composition(page)).not.toEqual(before);
+    // Longer than the time in which separate changes to one control are taken as one.
+    await page.waitForTimeout(1000);
+    await page.mouse.move(box.x + 110, box.y + 6);
+    await page.mouse.up();
+  };
+  const track = page.locator('.slider').filter({ has: slider(page, 'Plate A spacing') });
+  for (const place of [artwork(page), track]) {
+    const box = await place.boundingBox();
+    if (!box) throw new Error('Nothing to drag');
+    await dragWithPause(box);
+    await press(page, 'Undo');
+    expect(await composition(page)).toEqual(before);
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  }
+});
+
 test('a held key acts once, except on sliders', async ({ page }) => {
   await open(page);
   const hold = async (key: string) => {
