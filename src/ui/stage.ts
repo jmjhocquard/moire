@@ -12,6 +12,10 @@ const REST_MS = 140;
 const LIVE_BUDGET = 20;
 const REST_BUDGET = 500;
 const MAX_PIXELS = 9_000_000;
+/** With slower drawings than this, a new picture appears at once. Unfolding would only stutter. */
+const UNFOLD_BUDGET = 80;
+/** The smallest share of the full width and height to draw while things move. */
+const SHRINK = 0.6;
 
 export interface Stage {
   /** `jump` marks a new picture, which fades in and unfolds. */
@@ -75,7 +79,12 @@ export function createStage(
     const once = (cost * width * height) / 1e6;
     if (rest) return { samples: [4, 3, 2].find((n) => once * n * n < REST_BUDGET) ?? 1, shrink: 1 };
     const samples = [3, 2].find((n) => once * n * n < LIVE_BUDGET) ?? 1;
-    return { samples, shrink: once < LIVE_BUDGET * 2 ? 1 : 0.6 };
+    return { samples, shrink: once < LIVE_BUDGET * 2 ? 1 : SHRINK };
+  }
+
+  function canUnfold(): boolean {
+    const { width, height } = size();
+    return ((cost ?? 0) * width * height * SHRINK ** 2) / 1e6 < UNFOLD_BUDGET;
   }
 
   function shownAt(now: number): Composition {
@@ -224,7 +233,7 @@ export function createStage(
       if (jump || !playing) moment = next.moment;
       if (jump && !first && !isCalm()) {
         fade();
-        const from = unfoldFrom(next);
+        const from = canUnfold() ? unfoldFrom(next) : next.form.amount;
         unfold = from === next.form.amount ? undefined : { from, since: performance.now() };
       } else if (isCalm()) unfold = undefined;
       composition = next;

@@ -46,7 +46,7 @@ export function drawPicture(
   first = false,
 ): Promise<void> {
   const { width, height } = target;
-  const draw = async () => {
+  const draw = async (retry = true): Promise<void> => {
     const context = target.getContext('2d');
     if (!context) return;
     const { canvas, renderer } = studio();
@@ -63,6 +63,14 @@ export function drawPicture(
     const scale = view.scale / zoom;
     const part = { ...view, scale, left: (-width * scale) / 2, top: (-height * scale) / 2 };
     renderer.draw(buildScene(composition), part);
+    // Copying waits for the drawing, and would freeze the page for as long as that takes.
+    await renderer.finished();
+    if (renderer.isLost()) {
+      if (shared?.renderer === renderer) shared = undefined;
+      if (!retry) throw new Error('The drawing context was lost');
+      await draw(false);
+      return;
+    }
     context.drawImage(canvas, 0, 0);
   };
   return new Promise((resolve, reject) => {
