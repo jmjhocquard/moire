@@ -13,19 +13,23 @@ interface PictureProps {
 export function Picture({ composition, width, height, zoom = 1 }: PictureProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ratio = Math.min(2, window.devicePixelRatio || 1);
+  const across = Math.round(width * ratio);
+  const down = Math.round(height * ratio);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new size clears the canvas.
   useEffect(() => {
     const target = canvas.current;
     if (!target) return;
+    delete target.dataset.drawn;
     drawPicture(target, composition, zoom).then(() => {
       target.dataset.drawn = 'true';
     }, console.error);
-  }, [composition, zoom]);
+  }, [composition, zoom, across, down]);
   return (
     <canvas
       ref={canvas}
       className="picture"
-      width={Math.round(width * ratio)}
-      height={Math.round(height * ratio)}
+      width={across}
+      height={down}
       style={{ '--width': `${width}px`, backgroundColor: composition.ground } as CSSProperties}
     />
   );

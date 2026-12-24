@@ -28,8 +28,10 @@ test('the artwork stays in view while every tab is used', async ({ page }) => {
 for (const [width, height] of [
   [320, 568],
   [375, 667],
+  [640, 600],
   [667, 375],
   [720, 450],
+  [768, 1024],
   [820, 1180],
   [844, 390],
   [1024, 768],
@@ -93,6 +95,10 @@ test('one finger moves the form, two fingers also size and turn it', async ({ pa
   const moved = await composition(page);
   expect(moved.form.x).toBeCloseTo(before.form.x + 100, -1);
   expect(moved.form.size).toBe(before.form.size);
+  // The part of the drag that runs along the creases takes the plate along.
+  const lean = (before.form.turn * Math.PI) / 180;
+  expect(moved.a.x).toBeCloseTo(before.a.x + 100 * Math.sin(lean) ** 2, -1);
+  expect(moved.a.y).toBeCloseTo(before.a.y - 100 * Math.sin(lean) * Math.cos(lean), -1);
 
   // Twice as far apart, and turned by a quarter.
   await touch('touchStart', [
@@ -111,7 +117,7 @@ test('one finger moves the form, two fingers also size and turn it', async ({ pa
   const pinched = await composition(page);
   expect(pinched.form.size).toBeCloseTo(before.form.size * 2, -1);
   expect(pinched.form.turn).toBe(before.form.turn + 90);
-  expect(pinched.a).toEqual(before.a);
+  expect(pinched.a).toMatchObject({ pitch: before.a.pitch, angle: before.a.angle });
   await settled(page);
 });
 

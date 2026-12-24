@@ -30,8 +30,9 @@ import { type Composition, MAX_SEED, type PlateId } from '../engine/composition'
 import { download, type PngSize, pngBlob, svgBlob, traceSvg } from '../engine/export';
 import { encode } from '../engine/share';
 import { STUDIES } from '../engine/studies';
-import { Artwork, type Target, targetOf } from './Artwork';
+import { Artwork } from './Artwork';
 import { fileStem, noteOf, titleOf } from './copy';
+import { type Target, targetOf } from './drag';
 import { Picture } from './Picture';
 import { type SaveActions, SavePanel } from './SavePanel';
 import { ColorSection, FormSection, PlateColor, PlateSection } from './sections';
@@ -42,6 +43,8 @@ import { useLayout, useReducedMotion } from './useMedia';
 import { addressOf, useStudio } from './useStudio';
 
 const SOURCE = 'https://github.com/jmjhocquard/moire';
+const isTyping = ({ target }: KeyboardEvent) =>
+  target instanceof HTMLInputElement && target.type !== 'range';
 const newSeed = () => Math.floor(Math.random() * (MAX_SEED + 1));
 
 interface IconButtonProps {
@@ -132,17 +135,31 @@ export function App() {
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setBare(false);
-      const typing = event.target instanceof HTMLInputElement && event.target.type !== 'range';
-      if (typing || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (isTyping(event) || !(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === 'z') event.shiftKey ? redo() : undo();
-      else if (key === 'y') redo();
-      else return;
+      if (key !== 'z' && key !== 'y') return;
       event.preventDefault();
+      if (event.repeat) return;
+      if (key === 'y' || event.shiftKey) redo();
+      else undo();
     };
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
   }, [undo, redo]);
+
+  // A held key repeats some thirty times a second. Replacing the artwork that often would flash.
+  useEffect(() => {
+    const block = (event: KeyboardEvent) => {
+      if (!event.repeat || isTyping(event)) return;
+      const isChoice = event.target instanceof Element && event.target.matches('[role=radio]');
+      const acts = event.key === 'Enter' || event.key === ' ';
+      if (!acts && !(isChoice && event.key.startsWith('Arrow'))) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('keydown', block, { capture: true });
+    return () => window.removeEventListener('keydown', block, { capture: true });
+  }, []);
 
   // Hiding or showing the controls removes the button that was pressed, so move on to its opposite.
   const wasBare = useRef(bare);
@@ -194,7 +211,7 @@ export function App() {
     progress,
     screenRatio: () => {
       const canvas = document.querySelector('.artwork canvas');
-      return canvas ? canvas.clientWidth / canvas.clientHeight : 1;
+      return (canvas && canvas.clientWidth / canvas.clientHeight) || 1;
     },
     async savePng(size: PngSize, ratio: number) {
       const controller = new AbortController();

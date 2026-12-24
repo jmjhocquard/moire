@@ -1,21 +1,9 @@
 import { type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
-import type { Composition, PlateId } from '../engine/composition';
+import type { Composition } from '../engine/composition';
 import { describeArtwork } from './copy';
+import { dragged, type Target } from './drag';
 import { createStage, type Stage } from './stage';
 import type { Studio } from './useStudio';
-
-/** What a drag on the artwork moves. */
-export type Target = 'form' | PlateId;
-
-/** What a drag really moves: the wanted target if it shows on screen, otherwise one that does. */
-export function targetOf(wanted: Target, { form, a, b }: Composition): Target | null {
-  const shows = {
-    form: form.kind !== 'flat' && (a.on || b.on),
-    a: a.on,
-    b: b.on,
-  };
-  return [wanted, 'form' as const, 'a' as const, 'b' as const].find((id) => shows[id]) ?? null;
-}
 
 interface ArtworkProps {
   studio: Studio;
@@ -26,20 +14,11 @@ interface ArtworkProps {
   onFrame(shown: Composition): void;
 }
 
-/** Fingers on the artwork, and the values they started from. */
+/** Fingers on the artwork, and the artwork they took hold of. */
 interface Hold {
   points: Map<number, { x: number; y: number }>;
   start: { x: number; y: number; spread: number; angle: number };
-  from: { x: number; y: number; size: number; turn: number };
-}
-
-function read(composition: Composition, target: Target | null) {
-  if (target === 'form' || !target) {
-    const { x, y, size, turn } = composition.form;
-    return { x, y, size, turn };
-  }
-  const { x, y, pitch, angle } = composition[target];
-  return { x, y, size: pitch, turn: angle };
+  from: Composition;
 }
 
 function gauge(points: Hold['points']) {
@@ -56,7 +35,7 @@ function gauge(points: Hold['points']) {
 const TARGET_NAMES: Record<Target, string> = { form: 'Form', a: 'Plate A', b: 'Plate B' };
 
 export function Artwork({ studio, playing, calm, target, stage, onFrame }: ArtworkProps) {
-  const { composition, jumps, editForm, editPlate } = studio;
+  const { composition, jumps, edit } = studio;
   const canvas = useRef<HTMLCanvasElement>(null);
   const shade = useRef<HTMLCanvasElement>(null);
   const hold = useRef<Hold | null>(null);
@@ -93,17 +72,13 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame }: Artwo
   function begin() {
     if (!hold.current) return;
     hold.current.start = gauge(hold.current.points);
-    hold.current.from = read(composition, target);
+    hold.current.from = composition;
   }
 
   function grab(event: PointerEvent<HTMLCanvasElement>) {
     if (!target || event.button !== 0 || (hold.current?.points.size ?? 0) >= 2) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    hold.current ??= {
-      points: new Map(),
-      start: gauge(new Map()),
-      from: read(composition, target),
-    };
+    hold.current ??= { points: new Map(), start: gauge(new Map()), from: composition };
     hold.current.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
     begin();
     setHeld(true);
@@ -117,17 +92,15 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame }: Artwo
     const scale = 1000 / Math.min(width, height);
     const now = gauge(current.points);
     const { start, from } = current;
-    const x = Math.round(from.x + (now.x - start.x) * scale);
-    const y = Math.round(from.y + (now.y - start.y) * scale);
-    if (current.points.size === 1) {
-      if (target === 'form') editForm({ x, y });
-      else editPlate(target, { x, y });
-      return;
-    }
-    const size = from.size * (now.spread / start.spread);
-    const turned = from.turn + ((now.angle - start.angle + 540) % 360) - 180;
-    if (target === 'form') editForm({ x, y, size, turn: ((turned + 540) % 360) - 180 });
-    else editPlate(target, { x, y, pitch: size, angle: turned });
+    const change = {
+      x: (now.x - start.x) * scale,
+      y: (now.y - start.y) * scale,
+      pinch:
+        current.points.size > 1
+          ? { spread: now.spread / start.spread, turn: now.angle - start.angle }
+          : undefined,
+    };
+    edit(`drag ${target}`, dragged(from, target, change));
   }
 
   function release(event: PointerEvent<HTMLCanvasElement>) {
@@ -138,7 +111,7 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame }: Artwo
     } else begin();
   }
 
-  const spot = read(composition, target);
+  const spot = composition[target ?? 'form'];
   return (
     <div className="artwork" data-held={held || undefined} data-fixed={!target || undefined}>
       <canvas

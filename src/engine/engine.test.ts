@@ -186,19 +186,22 @@ describe('motion', () => {
     }
   });
 
-  it('carries on without a jump when a turn is complete, at the same pace from any moment', () => {
-    // On a flat sheet nothing bends, and plate B moves instead.
-    const flat = PATTERNS.map((pattern): Composition => {
-      const base = crossed(105, 4);
-      return { ...base, a: { ...base.a, pattern }, b: { ...base.b, pattern } };
-    });
-    for (const artwork of [...flat, ...STUDIES.map(({ composition }) => composition)]) {
+  // On a flat sheet nothing bends, and plate B moves instead.
+  const flat = PATTERNS.map((pattern): [string, Composition] => {
+    const base = crossed(105, 4);
+    const plates = { a: { ...base.a, pattern }, b: { ...base.b, pattern } };
+    return [`two plates of ${pattern}`, { ...base, ...plates }];
+  });
+  const studies = STUDIES.map(({ id, composition }): [string, Composition] => [id, composition]);
+  it.each([...flat, ...studies])(
+    '%s completes a turn without a jump, at the same pace from any moment',
+    (_, artwork) => {
       const at = (moment: number) => buildScene({ ...artwork, moment });
       expect(sweep(at(0.9999), at(1.0001))).toBeLessThan(0.05);
       const paces = Array.from({ length: 40 }, (_, i) => paceOf({ ...artwork, moment: i / 480 }));
       expect(Math.max(...paces) / Math.min(...paces)).toBeLessThan(1.5);
-    }
-  });
+    },
+  );
 
   it('unfolds a new artwork without sweeping more than two repeats past any spot', () => {
     for (const artwork of artworks) {

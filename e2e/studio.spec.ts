@@ -260,6 +260,28 @@ test('dragging the artwork moves only what is chosen', async ({ page }) => {
   expect(slid.a.x).toBeCloseTo(100, -1);
 });
 
+test('a drag along the waves carries the picture with it', async ({ page }) => {
+  await open(page);
+  const before = await composition(page);
+  const drawn = await picture(page);
+  const box = await artwork(page).boundingBox();
+  if (!box) throw new Error('No artwork');
+  // The inks repeat every 108 units sideways, so go half as far.
+  const far = (Math.min(box.width, box.height) * 54) / 1000;
+  await page.mouse.move(box.x + 300, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 300 + far, box.y + 300, { steps: 6 });
+  await page.mouse.up();
+  const moved = await composition(page);
+  expect(moved.form.x).toBeCloseTo(54, -1);
+  expect(moved.a.x).toBe(moved.form.x);
+  expectDifferent(await picture(page), drawn);
+  // The form and the plate moved together, so one step takes both back.
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual(before);
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+});
+
 test('dragging never moves a plate that is off', async ({ page }) => {
   await open(page, 'parallax');
   await expect(page.getByRole('button', { name: /to move Plate A$/ })).toHaveAttribute(
@@ -313,6 +335,84 @@ test('undo and redo step through changes, from the buttons and the keyboard', as
   expect(await composition(page)).toEqual(steps[3]);
   await expect(page.getByRole('heading', { name: 'Bathysphere' })).toBeVisible();
 });
+
+test('a held key acts once, except on sliders', async ({ page }) => {
+  await open(page);
+  const hold = async (key: string) => {
+    for (let i = 0; i < 6; i++) await page.keyboard.down(key);
+    await page.keyboard.up(key);
+  };
+  const first = await composition(page);
+  await page.getByRole('button', { name: 'Shuffle' }).focus();
+  await hold('Enter');
+  expect(await composition(page)).not.toEqual(first);
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual(first);
+
+  const forms = page.getByRole('radiogroup', { name: 'Form', exact: true });
+  await forms.getByRole('radio', { name: 'Wave' }).focus();
+  await hold('ArrowRight');
+  await expect(forms.getByRole('radio', { name: 'Silk' })).toBeChecked();
+
+  await press(page, 'Sonar');
+  const last = await composition(page);
+  await press(page, 'Kiln');
+  await page.keyboard.down('Control');
+  await hold('z');
+  await page.keyboard.up('Control');
+  expect(await composition(page)).toEqual(last);
+
+  const { amount } = last.form;
+  await slider(page, 'Form height').focus();
+  await hold('ArrowRight');
+  expect((await composition(page)).form.amount).toBe(amount + 6);
+});
+
+test('study pictures survive a change of zoom', async ({ page }) => {
+  await open(page);
+  const blank = () =>
+    page.locator('.study canvas').evaluateAll((canvases) => {
+      const copy = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      if (!copy) throw new Error('No canvas');
+      return (canvases as HTMLCanvasElement[]).filter((canvas) => {
+        copy.canvas.width = canvas.width;
+        copy.drawImage(canvas, 0, 0);
+        return copy.getImageData(0, 0, canvas.width, 20).data.every((value) => value === 0);
+      }).length;
+    });
+  await expect.poll(blank).toBe(0);
+  const width = await page.locator('.study canvas').first().getAttribute('width');
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
+  });
+  await type(page, 'Form height value', '50');
+  await expect(page.locator('.study canvas').first()).not.toHaveAttribute('width', width ?? '');
+  await expect.poll(blank, { timeout: 15_000 }).toBe(0);
+});
+
+for (const [width, height] of [
+  [640, 600],
+  [683, 650],
+  [820, 700],
+  [959, 601],
+  [768, 1024],
+  [900, 1040],
+] as const) {
+  test(`a window of ${width} by ${height} has room for the artwork and controls`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    const shown = await artwork(page).boundingBox();
+    const controls = await page.locator('.panel, .pocket').boundingBox();
+    if (!shown || !controls) throw new Error('Nothing to measure');
+    expect(shown.width * shown.height).toBeGreaterThan(width * height * 0.35);
+    expect(Math.min(shown.width, shown.height)).toBeGreaterThanOrEqual(320);
+    expect(controls.width).toBeGreaterThanOrEqual(320);
+    expect(controls.height).toBeGreaterThanOrEqual(400);
+    await expect(page.locator('.panel, .pocket')).toBeInViewport({ ratio: 0.99 });
+  });
+}
 
 test('shuffle draws new artwork, and its address brings it back', async ({ page }) => {
   await open(page);

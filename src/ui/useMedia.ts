@@ -19,6 +19,7 @@ export type Layout = 'side' | 'stack' | 'tabs';
 
 export function useLayout(): Layout {
   const side = useMedia('(min-width: 960px) and (min-height: 600px)');
-  const stack = useMedia('(min-width: 640px) and (min-height: 600px)');
+  // The studies and both columns of controls take about 650 px, and the artwork needs the rest.
+  const stack = useMedia('(min-width: 640px) and (min-height: 1040px)');
   return side ? 'side' : stack ? 'stack' : 'tabs';
 }

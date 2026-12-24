@@ -123,7 +123,8 @@ svg {
   }
 }
 
-@media (max-height: 599px) and (min-width: 560px) {
+/* Wide enough for the artwork and the controls side by side. */
+@media (min-width: 560px) and (min-aspect-ratio: 5 / 6) {
   .app[data-layout='tabs'] {
     grid-template: minmax(0, 1fr) / minmax(0, 1fr) 20rem;
   }
@@ -1225,7 +1226,7 @@ svg {
 }
 
 .pocket .pictures {
-  grid-template-columns: repeat(8, 1fr);
+  max-width: 32rem;
 }
 
 .tabs {

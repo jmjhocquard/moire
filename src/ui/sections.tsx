@@ -15,7 +15,6 @@ import {
 } from '../engine/composition';
 import { fringeSpacing } from '../engine/measure';
 import { applyPalette, PALETTES } from '../engine/variation';
-import type { Target } from './Artwork';
 import { Choice } from './Choice';
 import {
   BLEND_NAMES,
@@ -27,6 +26,7 @@ import {
   TONE_NAMES,
   usesSeed,
 } from './copy';
+import type { Target } from './drag';
 import { Ink, Inks, usedColors } from './Inks';
 import { NumberInput } from './NumberInput';
 import { Glyph } from './Picture';
