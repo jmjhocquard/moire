@@ -1,4 +1,4 @@
-import { type Layer, type Settings, SHEET } from './settings';
+import { drawnStroke, type Layer, type Settings, SHEET, wrap } from './settings';
 
 /** One layer as a single stroked path. Preview, SVG export and PNG export all draw this. */
 export interface LayerShape {
@@ -25,15 +25,10 @@ export function format(value: number): string {
   return String(Number(value.toFixed(3)) + 0);
 }
 
-/** Nearest equivalent offset of a repeating pattern, within half a spacing of zero. */
-function phase(offset: number, spacing: number): number {
-  return offset - Math.round(offset / spacing) * spacing;
-}
-
 function ringsPath(layer: Layer): string {
   // Reach the corner farthest from the center of the rings.
   const reach = Math.hypot(CENTER + Math.abs(layer.shiftX), CENTER + Math.abs(layer.shiftY));
-  const count = Math.ceil((reach + layer.stroke / 2) / layer.spacing);
+  const count = Math.ceil((reach + drawnStroke(layer) / 2) / layer.spacing);
   let d = '';
   for (let i = 1; i <= count; i++) {
     const r = format(i * layer.spacing);
@@ -48,8 +43,8 @@ function rowsPath(layer: Layer): string {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   // Express the shift in the rotated frame, then drop whole periods.
-  const along = phase(layer.shiftX * cos + layer.shiftY * sin, layer.spacing);
-  const across = phase(layer.shiftY * cos - layer.shiftX * sin, layer.spacing);
+  const along = wrap(layer.shiftX * cos + layer.shiftY * sin, layer.spacing);
+  const across = wrap(layer.shiftY * cos - layer.shiftX * sin, layer.spacing);
   const count = Math.ceil(HALF_DIAGONAL / layer.spacing) + 1;
   const start = layer.family === 'dots' ? along : 0;
   const left = format(start - count * layer.spacing);
@@ -62,7 +57,7 @@ function rowsPath(layer: Layer): string {
 }
 
 function buildLayer(id: 'a' | 'b', layer: Layer): LayerShape {
-  const base = { id, stroke: layer.color, strokeWidth: layer.stroke };
+  const base = { id, stroke: layer.color, strokeWidth: drawnStroke(layer) };
   if (layer.family === 'rings') {
     const x = format(CENTER + layer.shiftX);
     const y = format(CENTER + layer.shiftY);

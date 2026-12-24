@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 
 test('opens on a working composition that does not move', async ({ page }) => {
   await expect(page).toHaveTitle(/Moiré/);
-  await expect(page.getByText('Fringes repeat every 267 units.')).toBeVisible();
+  await expect(page.getByText('Fringes repeat every 267 units on a sheet of 1000.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Three degrees' })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -99,6 +99,29 @@ test('typed values are clamped, and text that is not a number is ignored', async
   await expect(field(page, 'Layer A stroke value, units')).toHaveValue('5.4');
 });
 
+test('a seed that is not a whole number is rounded', async ({ page }) => {
+  await type(page, 'Seed', '12.6');
+  await expect(field(page, 'Seed')).toHaveValue('13');
+  const rounded = await artwork(page).innerHTML();
+  await type(page, 'Seed', '13');
+  expect(await artwork(page).innerHTML()).toBe(rounded);
+  await field(page, 'Seed').press('Alt+ArrowUp');
+  expect(await artwork(page).locator('path').count()).toBe(2);
+  await type(page, 'Seed', '123456');
+  await expect(field(page, 'Seed')).toHaveValue('99999');
+});
+
+test.describe('in a language with decimal commas', () => {
+  test.use({ locale: 'fr-FR' });
+  test('numbers can be typed either way', async ({ page }) => {
+    await type(page, 'Layer A spacing value, units', '12,5');
+    await expect(field(page, 'Layer A spacing value, units')).toHaveValue('12,5');
+    expect((await layerAttributes(page, 'a')).d).toContain(' 12.5H');
+    await type(page, 'Layer A spacing value, units', '13.5');
+    await expect(field(page, 'Layer A spacing value, units')).toHaveValue('13,5');
+  });
+});
+
 test('every family can be drawn, and rotation is withdrawn for rings', async ({ page }) => {
   const pattern = page.getByRole('radiogroup', { name: 'Layer B pattern' });
   await pattern.getByRole('radio', { name: 'Dots' }).click();
@@ -115,11 +138,11 @@ test('every family can be drawn, and rotation is withdrawn for rings', async ({ 
 });
 
 test('layer and background colors can be changed', async ({ page }) => {
-  await page.getByRole('button', { name: 'Layer B color, black' }).click();
+  await page.getByRole('button', { name: 'Layer A color, black' }).click();
   await page.getByRole('radio', { name: 'Red' }).click();
-  expect((await layerAttributes(page, 'b')).stroke).toBe('#d81b12');
+  expect((await layerAttributes(page, 'a')).stroke).toBe('#d81b12');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Layer B color, red' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Layer A color, red' })).toBeFocused();
 
   await page.getByRole('button', { name: 'Background color, paper' }).click();
   await page.getByLabel('Custom').fill('#3355aa');
@@ -130,6 +153,8 @@ test('a layer can be hidden and shown again', async ({ page }) => {
   await page.getByRole('button', { name: 'Hide layer A' }).click();
   await expect(page.locator('path[data-layer="a"]')).toHaveCount(0);
   await expect(page.getByText('Show both layers to see fringes.')).toBeVisible();
+  await page.getByRole('button', { name: 'Hide layer B' }).click();
+  await expect(page.getByRole('button', { name: 'Start drift' })).toBeDisabled();
   await page.getByRole('button', { name: 'Show layer A' }).click();
   await expect(page.locator('path[data-layer="a"]')).toHaveCount(1);
 });
@@ -153,6 +178,7 @@ test('randomize draws new artwork, and its seed brings it back', async ({ page }
   const original = await artwork(page).innerHTML();
   await page.getByRole('button', { name: 'Randomize' }).click();
   const seed = await field(page, 'Seed').inputValue();
+  await expect(page.getByRole('status')).toHaveText(`Seed ${seed}`);
   const random = await artwork(page).innerHTML();
   expect(random).not.toBe(original);
 

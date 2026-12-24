@@ -14,7 +14,7 @@ exports[`seeds and presets > keeps every curated preset exactly as published 1`]
       "visible": true,
     },
     "b": {
-      "color": "#000000",
+      "color": "#d81b12",
       "family": "lines",
       "rotation": 3,
       "shiftX": 0,
@@ -25,7 +25,7 @@ exports[`seeds and presets > keeps every curated preset exactly as published 1`]
     },
     "background": "#f5f6f3",
     "name": "Three degrees",
-    "seed": 75776,
+    "seed": 47208,
   },
   {
     "a": {

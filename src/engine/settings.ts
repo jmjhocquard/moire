@@ -6,7 +6,7 @@ export interface Layer {
   /** Degrees, clockwise. Lines repeat every 180, dots every 90, so -90 to 90 covers every look. */
   rotation: number;
   spacing: number;
-  /** Line thickness, or dot diameter. */
+  /** Line thickness, or dot diameter. See `drawnStroke` for the limit set by the spacing. */
   stroke: number;
   shiftX: number;
   shiftY: number;
@@ -60,11 +60,27 @@ export function clampParameter(key: NumericKey, value: number, fallback = RANGES
   return snap(Math.min(max, Math.max(min, finite)), step);
 }
 
-/** Return a layer in which every parameter is within range and the stroke fits the spacing. */
+/** The stroke as drawn. Closing up the spacing thins it, and opening the spacing brings it back. */
+export function drawnStroke(layer: Layer): number {
+  return Math.min(layer.stroke, maxStroke(layer.spacing));
+}
+
+/** Apply a change made by hand. A new stroke is held to what the spacing allows. */
+export function editLayer(layer: Layer, change: Partial<Layer>): Layer {
+  const next = normalizeLayer({ ...layer, ...change }, layer);
+  if (change.stroke !== undefined) next.stroke = drawnStroke(next);
+  return next;
+}
+
+/** Offset of a repeating pattern, moved by whole periods to within half a period of zero. */
+export function wrap(offset: number, period: number): number {
+  return offset - Math.round(offset / period) * period;
+}
+
+/** Return a layer in which every parameter is within its range. */
 export function normalizeLayer(layer: Layer, previous: Layer = layer): Layer {
   const next = { ...layer };
   for (const key of NUMERIC_KEYS) next[key] = clampParameter(key, layer[key], previous[key]);
-  next.stroke = Math.min(next.stroke, maxStroke(next.spacing));
   next.color = normalizeColor(layer.color, previous.color);
   return next;
 }

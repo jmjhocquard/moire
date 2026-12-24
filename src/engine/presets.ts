@@ -5,7 +5,7 @@ export interface Preset {
 
 /** Seeds chosen by eye. Each one goes through the same generator as Randomize. */
 export const PRESETS: readonly Preset[] = [
-  { name: 'Three degrees', seed: 75776 },
+  { name: 'Three degrees', seed: 47208 },
   { name: 'Two centers', seed: 28257 },
   { name: 'Loose halftone', seed: 36946 },
   { name: 'Red interval', seed: 33651 },
@@ -15,7 +15,7 @@ export const PRESETS: readonly Preset[] = [
   { name: 'Heavy crossing', seed: 28663 },
 ];
 
-export const DEFAULT_SEED = 75776;
+export const DEFAULT_SEED = 47208;
 
 export function presetFor(seed: number): Preset | undefined {
   return PRESETS.find((preset) => preset.seed === seed);

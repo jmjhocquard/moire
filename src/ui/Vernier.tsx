@@ -1,6 +1,5 @@
 import { Slider } from '@base-ui/react/slider';
-import type { CSSProperties } from 'react';
-import { type LayerId, RANGES, type Settings } from '../engine/settings';
+import { drawnStroke, type LayerId, RANGES, type Settings } from '../engine/settings';
 import type { PARAMETERS } from './copy';
 import { NumberInput } from './NumberInput';
 
@@ -21,23 +20,26 @@ export function Vernier({ parameter, settings, active, onChange }: VernierProps)
   const { min, max } = RANGES[key];
   const position = (value: number) => ((value - min) / (max - min)) * 100;
 
+  // Show the stroke that is drawn, which the spacing can limit.
+  const drawn = (id: LayerId) => (key === 'stroke' ? drawnStroke(settings[id]) : settings[id][key]);
+
   // Rings look the same at every angle, so turning them would do nothing.
   const inert = (id: LayerId) => key === 'rotation' && settings[id].family === 'rings';
   const comparable = settings.a.visible && settings.b.visible && !inert('a') && !inert('b');
-  const from = position(settings.a[key]);
-  const to = position(settings.b[key]);
+  const from = position(drawn('a'));
+  const to = position(drawn('b'));
 
   const slider = (id: LayerId) =>
     inert(id) ? (
       <p className="scale-note">
-        {(id === 'a' || !inert('a')) && 'Rings look the same at any angle.'}
+        {(id === 'a' || !inert('a')) && 'Rings have no angle.'}
       </p>
     ) : (
       <Slider.Root
         className="scale"
         data-layer={id}
         data-ghost={!settings[id].visible || undefined}
-        value={settings[id][key]}
+        value={drawn(id)}
         min={min}
         max={max}
         step={step}
@@ -60,11 +62,12 @@ export function Vernier({ parameter, settings, active, onChange }: VernierProps)
       {!inert(id) && (
         <NumberInput
           label={`Layer ${id.toUpperCase()} ${label.toLowerCase()} value, ${unit}`}
-          value={settings[id][key]}
+          value={drawn(id)}
           min={min}
           max={max}
           step={step}
           largeStep={largeStep}
+          decimals={1}
           onCommit={(value) => onChange(id, value)}
         />
       )}
@@ -83,12 +86,7 @@ export function Vernier({ parameter, settings, active, onChange }: VernierProps)
           {comparable && (
             <span
               className="difference"
-              style={
-                {
-                  left: `${Math.min(from, to)}%`,
-                  width: `${Math.abs(to - from)}%`,
-                } as CSSProperties
-              }
+              style={{ left: `${Math.min(from, to)}%`, width: `${Math.abs(to - from)}%` }}
             />
           )}
         </div>

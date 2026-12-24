@@ -5,7 +5,7 @@ import { preview } from 'vite';
 
 const SHOTS = [
   { file: 'desktop.png', preset: 'Slow lens', width: 1440, height: 900, scale: 1 },
-  { file: 'mobile.png', preset: 'Loose halftone', width: 390, height: 844, scale: 2 },
+  { file: 'mobile.png', preset: 'Three degrees', width: 390, height: 844, scale: 2 },
 ];
 
 const server = await preview({ preview: { port: 4335, strictPort: true } });

@@ -11,6 +11,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: deployed ?? `http://localhost:${PORT}/moire/`,
+    actionTimeout: 5000,
     trace: 'retain-on-failure',
   },
   projects: [

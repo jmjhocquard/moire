@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { drift, SWAY_SECONDS, TRAVEL_SECONDS } from './drift';
+import { drift, headingFor, SWAY_SECONDS, TRAVEL_SECONDS } from './drift';
 import { angleBetween, beatPeriod, describeFringes } from './fringes';
 import { DEFAULT_SEED, fileStem, PRESETS } from './presets';
 import { createRandom } from './random';
 import { buildScene } from './scene';
-import { fromSeed, isLegible, isSeed, MAX_SEED, nextSeed } from './seeds';
+import { fromSeed, isLegible, MAX_SEED, nextSeed, toSeed } from './seeds';
 import {
   clampParameter,
+  drawnStroke,
+  editLayer,
   type Family,
   foldAngle,
   type Layer,
@@ -100,9 +102,9 @@ describe('seeds and presets', () => {
     expect(nextSeed(MAX_SEED, () => 0.9999999)).toBe(MAX_SEED - 1);
   });
 
-  it('accepts whole numbers from 0 to 99999 as seeds', () => {
-    expect([0, 48213, MAX_SEED].every(isSeed)).toBe(true);
-    expect([-1, 1.5, MAX_SEED + 1, Number.NaN].some(isSeed)).toBe(false);
+  it('turns any number into a valid seed', () => {
+    expect([0, 48213, MAX_SEED].map(toSeed)).toEqual([0, 48213, MAX_SEED]);
+    expect([-1, 12.4, 75776.5, 1e9, Number.NaN].map(toSeed)).toEqual([0, 12, 75777, MAX_SEED, 0]);
   });
 
   it('names files after the preset or the seed', () => {
@@ -121,8 +123,17 @@ describe('settings', () => {
     expect(Object.is(clampParameter('rotation', -0.01), 0)).toBe(true);
   });
 
+  it('thins the stroke as the spacing closes up, and restores it afterwards', () => {
+    const wide = editLayer(BASE, { spacing: 15, stroke: 12 });
+    const narrow = editLayer(wide, { spacing: 6 });
+    expect(drawnStroke(narrow)).toBe(5.4);
+    expect(buildScene(withLayers(narrow)).layers[0]?.strokeWidth).toBe(5.4);
+    expect(drawnStroke(editLayer(narrow, { spacing: 15 }))).toBe(12);
+    // A stroke typed by hand is held to the limit there and then.
+    expect(editLayer(narrow, { stroke: 40 }).stroke).toBe(5.4);
+  });
+
   it('keeps the stroke below the spacing', () => {
-    expect(normalizeLayer({ ...BASE, spacing: 6, stroke: 40 }).stroke).toBe(5.4);
     for (let spacing = 6; spacing <= 80; spacing += 0.1) {
       expect(maxStroke(spacing)).toBeLessThanOrEqual(spacing * MAX_FILL + 1e-9);
       expect(maxStroke(spacing)).toBeGreaterThanOrEqual(RANGES.stroke.min);
@@ -158,10 +169,27 @@ describe('fringe prediction', () => {
     expect(kind({}, { visible: false })).toBe('hidden');
     expect(kind({}, { rotation: 5 })).toBe('period');
     expect(kind({}, { rotation: 0.5 })).toBe('wide');
-    expect(kind({}, { rotation: 60 })).toBe('fine');
+    expect(kind({}, { rotation: 60 })).toBe('none');
     expect(kind({ family: 'rings' }, {})).toBe('varies');
-    expect(kind({ family: 'rings' }, { family: 'rings' })).toBe('match');
+    expect(kind({ family: 'rings' }, { family: 'rings' })).toBe('coincide');
     expect(kind({ family: 'rings' }, { family: 'rings', shiftX: 5 })).toBe('varies');
+  });
+});
+
+describe('fringes between finer repeats', () => {
+  it('finds bands when one spacing is about twice the other', () => {
+    const fringes = describeFringes(withLayers({ spacing: 20 }, { spacing: 10, rotation: 2 }));
+    expect(fringes.kind).toBe('period');
+    expect(fringes.kind === 'period' && fringes.period).toBeCloseTo(beatPeriod(10, 10, 2), 6);
+  });
+
+  it('finds bands between lines and the diagonals of a dot grid', () => {
+    const dots = { family: 'dots' as const, spacing: 28.3, rotation: 42 };
+    const fringes = describeFringes(withLayers(dots, { spacing: 20 }));
+    expect(fringes.kind === 'period' && fringes.period).toBeCloseTo(
+      beatPeriod(28.3 / Math.SQRT2, 20, 3),
+      6,
+    );
   });
 });
 
@@ -246,8 +274,9 @@ describe('drift', () => {
     for (const family of FAMILIES) {
       const layer = { ...BASE, family, rotation: 30, shiftX: 40, shiftY: -10 };
       const loop = family === 'rings' ? SWAY_SECONDS : TRAVEL_SECONDS;
-      expect(drift(layer, 0)).toEqual(layer);
-      const end = drift(layer, loop);
+      const heading = headingFor(layer);
+      expect(drift(layer, 0, heading)).toEqual(layer);
+      const end = drift(layer, loop, heading);
       expect(end.shiftX).toBeCloseTo(layer.shiftX, 6);
       expect(end.shiftY).toBeCloseTo(layer.shiftY, 6);
     }
@@ -259,7 +288,7 @@ describe('drift', () => {
         for (const shiftY of [-500, 0, 500]) {
           for (let seconds = 0; seconds < 96; seconds += 1.7) {
             const layer = { ...BASE, family, rotation: 45, spacing: 80, shiftX, shiftY };
-            const moved = drift(layer, seconds);
+            const moved = drift(layer, seconds, headingFor(layer));
             expect(Math.abs(moved.shiftX)).toBeLessThanOrEqual(500);
             expect(Math.abs(moved.shiftY)).toBeLessThanOrEqual(500);
           }
@@ -268,13 +297,22 @@ describe('drift', () => {
     }
   });
 
+  it('keeps its heading, and its range, when rings are moved by hand meanwhile', () => {
+    const rings = { ...BASE, family: 'rings' as const, spacing: 80 };
+    const heading = headingFor({ ...rings, shiftX: 4 });
+    const before = drift({ ...rings, shiftX: 1 }, 20, heading);
+    const after = drift({ ...rings, shiftX: -1 }, 20, heading);
+    expect(before.shiftX - after.shiftX).toBeCloseTo(2, 6);
+    expect(drift({ ...rings, shiftX: -500 }, 20, heading).shiftX).toBe(-500);
+  });
+
   it('never passes more than a quarter of a cycle per second at any point', () => {
     for (const family of FAMILIES) {
       for (const spacing of [6, 80]) {
         const layer = { ...BASE, family, spacing };
         for (let seconds = 0; seconds < 48; seconds += 0.25) {
-          const from = drift(layer, seconds);
-          const to = drift(layer, seconds + 0.01);
+          const from = drift(layer, seconds, [1, 0]);
+          const to = drift(layer, seconds + 0.01, [1, 0]);
           const step = Math.hypot(to.shiftX - from.shiftX, to.shiftY - from.shiftY) / spacing;
           // A whole-period jump at the end of a loop is invisible.
           const cycles = Math.abs(step - Math.round(step));

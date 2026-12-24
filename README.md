@@ -9,7 +9,7 @@ dots over another, nudge it by a degree, and large slow shapes appear that neith
 
 ![Moiré on a desktop screen: red rings over paper-white rings on black, with the controls beside them](docs/screenshots/desktop.png)
 
-<img src="docs/screenshots/mobile.png" width="320" alt="Moiré on a phone: red dots over black dots, with one paired slider below the artwork">
+<img src="docs/screenshots/mobile.png" width="320" alt="Moiré on a phone: red lines turned three degrees over black lines, with one paired slider below the artwork">
 
 ## What you can do
 
@@ -19,7 +19,8 @@ dots over another, nudge it by a degree, and large slow shapes appear that neith
 - **Change either layer on its own.** Each has a pattern (parallel lines, concentric rings or a dot
   grid), rotation, spacing, stroke width, horizontal and vertical shift, and color.
 - **Drag the artwork** to slide layer B over layer A.
-- **Read the result.** For lines and dots, the app works out how far apart the fringes are.
+- **Read the result.** For lines and dots, the app works out how far apart the fringes are, on a sheet
+  1000 units wide.
 - **Start from eight presets, or randomize.** Every preset and every random artwork comes from a seed
   between 0 and 99999. The same seed always gives the same artwork, so a number is enough to share
   one. Reset undoes your edits.
@@ -51,7 +52,12 @@ app. Artwork is drawn and saved on your device.
 - The artboard is square.
 - Edited artwork is not saved between visits and cannot be described by its seed alone. Save the SVG
   to keep it.
-- Stroke width stops at 90% of the spacing, so a layer can never close up into a solid.
+- Stroke width stops at 90% of the spacing, so a layer can never close up into a solid. Closing up the
+  spacing thins the stroke, and opening it again brings the stroke back.
+- The fringe reading considers the strongest repeats of each pattern. Fainter fringes can also be
+  visible, and with rings the spacing varies too much for one number.
+- Dot grids with a spacing below about 15 are slow to redraw, so drift can look uneven on slower
+  devices. Exact dots were chosen over faster image tiles, which blurred the interference.
 - Rings have no rotation, because they look the same at any angle.
 - Very fine patterns also interfere with the pixel grid of your screen or PNG. If you see extra
   bands, compare with a larger PNG or the SVG.

@@ -1,5 +1,5 @@
 import { describeFringes } from '../engine/fringes';
-import { INK, type NumericKey, PAPER, RED, type Settings } from '../engine/settings';
+import { INK, type NumericKey, PAPER, RED, type Settings, SHEET } from '../engine/settings';
 
 export const PARAMETERS: readonly {
   key: NumericKey;
@@ -32,16 +32,18 @@ export function fringeReading(settings: Settings): string {
   switch (fringes.kind) {
     case 'hidden':
       return 'Show both layers to see fringes.';
+    case 'coincide':
+      return 'The rings coincide. Change one set to see fringes.';
     case 'match':
-      return 'The layers match. Change one to see fringes.';
+      return 'Spacing and rotation match. Change either to see fringes.';
     case 'varies':
       return 'Fringes vary across the sheet.';
     case 'wide':
       return 'Fringes are wider than the sheet.';
-    case 'fine':
-      return 'Fringes are too fine to read. Match the layers more closely.';
+    case 'none':
+      return 'No clear fringes. Match spacing and rotation more closely.';
     case 'period':
-      return `Fringes repeat every ${Math.round(fringes.period)} units.`;
+      return `Fringes repeat every ${Math.round(fringes.period)} units on a sheet of ${SHEET}.`;
   }
 }
 

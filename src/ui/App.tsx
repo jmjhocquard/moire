@@ -2,11 +2,12 @@ import { Button } from '@base-ui/react/button';
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
 import { useRef, useState } from 'react';
-import { drift } from '../engine/drift';
+import { drift, headingFor } from '../engine/drift';
 import { download, type PngSize, pngBlob, svgBlob } from '../engine/export';
 import { DEFAULT_SEED, fileStem, PRESETS } from '../engine/presets';
-import { fromSeed, MAX_SEED, nextSeed } from '../engine/seeds';
+import { fromSeed, MAX_SEED, nextSeed, toSeed } from '../engine/seeds';
 import {
+  editLayer,
   type Layer,
   type LayerId,
   type NumericKey,
@@ -15,7 +16,7 @@ import {
   type Settings,
   SHEET,
 } from '../engine/settings';
-import { Artwork } from './Artwork';
+import { Artwork, type Motion } from './Artwork';
 import { ColorPicker } from './ColorPicker';
 import { fringeReading, PARAMETERS } from './copy';
 import { LayerRow } from './LayerRow';
@@ -44,30 +45,39 @@ export function App() {
   const [parameter, setParameter] = useState<NumericKey>('rotation');
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
-  const clock = useRef(0);
+  const motion = useRef<Motion>({ seconds: 0, heading: [1, 0] });
   const reducedMotion = usePrefersReducedMotion();
 
   const { seed, settings } = composition;
   const edited = isEdited(composition);
 
-  function show(next: number) {
-    clock.current = 0;
-    setComposition(open(next));
+  function show(value: number) {
+    const next = open(toSeed(value));
+    motion.current = { seconds: 0, heading: headingFor(next.settings.b) };
+    setComposition(next);
+    setStatus('');
+  }
+
+  function randomize() {
+    const next = nextSeed(seed);
+    show(next);
+    setStatus(`Seed ${next}`);
+  }
+
+  function edit(update: (settings: Settings) => Settings) {
+    setComposition((current) => ({ ...current, settings: update(current.settings) }));
     setStatus('');
   }
 
   function change(id: LayerId, update: Partial<Layer>) {
-    setComposition((current) => {
-      const layer = current.settings[id];
-      const next = normalizeLayer({ ...layer, ...update }, layer);
-      return { ...current, settings: { ...current.settings, [id]: next } };
-    });
+    edit((current) => ({ ...current, [id]: editLayer(current[id], update) }));
   }
 
   /** The settings as currently drawn, including any drift. */
   function onScreen(): Settings {
     if (!drifting) return settings;
-    return { ...settings, b: normalizeLayer(drift(settings.b, clock.current), settings.b) };
+    const { seconds, heading } = motion.current;
+    return { ...settings, b: normalizeLayer(drift(settings.b, seconds, heading), settings.b) };
   }
 
   function toggleDrift() {
@@ -78,7 +88,7 @@ export function App() {
     } else if (reducedMotion) {
       setStatus('Your system prefers less motion, so drift runs at half speed.');
     }
-    clock.current = 0;
+    motion.current = { seconds: 0, heading: headingFor(settings.b) };
     setDrifting(!drifting);
   }
 
@@ -118,7 +128,7 @@ export function App() {
         <Artwork
           settings={settings}
           drifting={drifting}
-          clock={clock}
+          motion={motion}
           speed={reducedMotion ? 0.5 : 1}
           onSlide={(shiftX, shiftY) => change('b', { shiftX, shiftY })}
           onSlidingChange={setSliding}
@@ -156,7 +166,7 @@ export function App() {
           <p className="hint">
             {settings.b.visible
               ? 'Drag the artwork to slide layer B over layer A.'
-              : 'Show layer B to drag it across the artwork.'}
+              : 'Show layer B to drag it or let it drift.'}
           </p>
         </section>
 
@@ -181,7 +191,15 @@ export function App() {
         <section className="origin" aria-label="Seed and background">
           <div className="field">
             <label htmlFor="seed">Seed</label>
-            <NumberInput id="seed" value={seed} min={0} max={MAX_SEED} step={1} onCommit={show} />
+            <NumberInput
+              id="seed"
+              value={seed}
+              min={0}
+              max={MAX_SEED}
+              step={1}
+              decimals={0}
+              onCommit={show}
+            />
           </div>
           <div className="field">
             <span aria-hidden="true">Background</span>
@@ -189,12 +207,9 @@ export function App() {
               subject="Background"
               value={settings.background}
               onChange={(color) =>
-                setComposition((current) => ({
+                edit((current) => ({
                   ...current,
-                  settings: {
-                    ...current.settings,
-                    background: normalizeColor(color, current.settings.background),
-                  },
+                  background: normalizeColor(color, current.background),
                 }))
               }
             />
@@ -207,10 +222,15 @@ export function App() {
         <p className="status" role="status">
           {status}
         </p>
-        <Button className="action" onClick={toggleDrift}>
+        <Button
+          className="action"
+          disabled={!settings.b.visible && !drifting}
+          focusableWhenDisabled
+          onClick={toggleDrift}
+        >
           {drifting ? 'Pause drift' : 'Start drift'}
         </Button>
-        <Button className="action" onClick={() => show(nextSeed(seed))}>
+        <Button className="action" onClick={randomize}>
           Randomize
         </Button>
         <Button
