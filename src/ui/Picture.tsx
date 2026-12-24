@@ -14,7 +14,11 @@ export function Picture({ composition, width, height, zoom = 1 }: PictureProps) 
   const canvas = useRef<HTMLCanvasElement>(null);
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   useEffect(() => {
-    if (canvas.current) drawPicture(canvas.current, composition, zoom).catch(console.error);
+    const target = canvas.current;
+    if (!target) return;
+    drawPicture(target, composition, zoom).then(() => {
+      target.dataset.drawn = 'true';
+    }, console.error);
   }, [composition, zoom]);
   return (
     <canvas

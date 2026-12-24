@@ -35,7 +35,8 @@ import type { Studio } from './useStudio';
 
 export interface SectionProps {
   studio: Studio;
-  target: Target;
+  /** What a drag on the artwork moves now. */
+  target: Target | null;
   onTarget(target: Target): void;
 }
 
@@ -61,6 +62,18 @@ interface PositionProps {
   onChange(change: { x?: number; y?: number }): void;
 }
 
+/** What is being set, what it is set to, and what it does. */
+function Heading({ name, chosen, hint }: { name: string; chosen: string; hint: string }) {
+  return (
+    <div className="section-head">
+      <h3>
+        {name} <span>{chosen}</span>
+      </h3>
+      <p className="quiet">{hint}</p>
+    </div>
+  );
+}
+
 /** Where the center sits, and whether dragging the artwork moves it. */
 function Position({ subject, x, y, active, onActivate, onChange }: PositionProps) {
   const range = { min: -700, max: 700, step: 1 };
@@ -73,7 +86,7 @@ function Position({ subject, x, y, active, onActivate, onChange }: PositionProps
         className="grab"
         pressed={active}
         onPressedChange={onActivate}
-        aria-label={`Drag the artwork to move ${subject.toLowerCase()}`}
+        aria-label={`Drag the artwork to move ${subject === 'Form' ? 'the form' : subject}`}
       >
         <Move aria-hidden="true" />
         Drag
@@ -106,19 +119,27 @@ export function FormSection({ studio, target, onTarget }: SectionProps) {
     base.form.kind === form.kind ? base.form : { ...form, ...FORM_DEFAULTS[form.kind] };
   return (
     <section className="section" aria-label="Form">
-      <h3>Form</h3>
+      <Heading
+        name="Form"
+        chosen={FORM_NAMES[form.kind]}
+        hint="the surface that bends the plates"
+      />
       <Choice
         label="Form"
         value={form.kind}
         options={FORM_OPTIONS}
         onChange={(kind) => {
           setKind(kind, FORM_DEFAULTS[kind]);
-          onTarget(kind === 'flat' ? 'b' : 'form');
+          onTarget('form');
         }}
       />
       <div className="rows">
         {form.kind === 'flat' && (
-          <p className="hint">Nothing bends. Only the difference between the two plates shows.</p>
+          <p className="hint">
+            {composition.a.on && composition.b.on
+              ? 'Nothing bends. Only the difference between the two plates shows.'
+              : 'Nothing bends. Print both plates to see them interfere.'}
+          </p>
         )}
         {FORM_FIELDS[form.kind].map(({ key, label, unit }) => (
           <Row
@@ -196,16 +217,17 @@ export function PlateSection(props: PlateSectionProps) {
   const { composition, base, editPlate } = studio;
   const plate = composition[id];
   const name = `Plate ${id.toUpperCase()}`;
+  const tab = (value: PlateId) => {
+    const label = `Plate ${value.toUpperCase()}`;
+    return { value, label: composition[value].on ? label : `${label}, off` };
+  };
   return (
     <section className="section" aria-label="Plates">
       <div className="plate-head">
         <Choice
           label="Plate to edit"
           value={id}
-          options={[
-            { value: 'a', label: 'Plate A' },
-            { value: 'b', label: 'Plate B' },
-          ]}
+          options={[tab('a'), tab('b')]}
           onChange={(next: PlateId) => {
             onPlate(next);
             if (target !== 'form') onTarget(next);
@@ -215,44 +237,62 @@ export function PlateSection(props: PlateSectionProps) {
           className="switch"
           checked={plate.on}
           onCheckedChange={(on) => editPlate(id, { on })}
-          aria-label={`Print ${name.toLowerCase()}`}
+          aria-label={`Print ${name}`}
         >
           <span className="switch-word">{plate.on ? 'On' : 'Off'}</span>
           <Switch.Thumb className="switch-thumb" />
         </Switch.Root>
       </div>
-      <div className="plate-body" data-off={!plate.on || undefined}>
-        <Choice
-          label={`${name} pattern`}
-          value={plate.pattern}
-          options={PATTERN_OPTIONS}
-          onChange={(pattern) => editPlate(id, { pattern, on: true })}
-        />
-        <div className="rows">
-          {plateFields(id, plate.pattern).map(({ key, label, unit }) => (
-            <Row
-              key={key}
-              subject={name}
-              label={label}
-              unit={unit}
-              value={plate[key]}
-              origin={base[id][key]}
-              range={PLATE_RANGES[id][key]}
-              onChange={(value) => editPlate(id, { [key]: value })}
-            />
-          ))}
-          <Position
-            subject={name}
-            x={plate.x}
-            y={plate.y}
-            active={target === id}
-            onActivate={() => onTarget(id)}
-            onChange={(change) => editPlate(id, change)}
+      {plate.on ? (
+        <>
+          <Heading
+            name="Pattern"
+            chosen={PATTERN_NAMES[plate.pattern]}
+            hint={id === 'a' ? 'printed first, under plate B' : 'printed over plate A'}
           />
+          <Choice
+            label={`${name} pattern`}
+            value={plate.pattern}
+            options={PATTERN_OPTIONS}
+            onChange={(pattern) => editPlate(id, { pattern })}
+          />
+          <div className="rows">
+            {plateFields(id, plate.pattern).map(({ key, label, unit }) => (
+              <Row
+                key={key}
+                subject={name}
+                label={label}
+                unit={unit}
+                value={plate[key]}
+                origin={base[id][key]}
+                range={PLATE_RANGES[id][key]}
+                onChange={(value) => editPlate(id, { [key]: value })}
+              />
+            ))}
+            <Position
+              subject={name}
+              x={plate.x}
+              y={plate.y}
+              active={target === id}
+              onActivate={() => onTarget(id)}
+              onChange={(change) => editPlate(id, change)}
+            />
+          </div>
+          {withColor && <PlateColor studio={studio} id={id} />}
+          <FringeReading composition={composition} />
+        </>
+      ) : (
+        <div className="plate-off">
+          <p>
+            {id === 'a'
+              ? 'Plate A is off. Its spacing and angle still set those of plate B.'
+              : 'Plate B is off. Print it over plate A to see the two interfere.'}
+          </p>
+          <button type="button" className="button" onClick={() => editPlate(id, { on: true })}>
+            Turn on plate {id.toUpperCase()}
+          </button>
         </div>
-        {withColor && <PlateColor studio={studio} id={id} />}
-      </div>
-      <FringeReading composition={composition} />
+      )}
     </section>
   );
 }
@@ -263,46 +303,63 @@ export function PlateColor({ studio, id }: { studio: Studio; id: PlateId }) {
   const name = `Plate ${id.toUpperCase()}`;
   return (
     <div className="plate-color">
-      <div className="ink-line">
+      <div className="color-row">
+        <span aria-hidden="true">Inks</span>
         <Inks id={id} composition={composition} onChange={(change) => editPlate(id, change)} />
-        {plate.inks.length > 1 && (
+      </div>
+      {plate.inks.length > 1 && (
+        <div className="color-row">
+          <span aria-hidden="true">Ink order</span>
           <Choice
             label={`${name} ink order`}
             value={plate.tone}
             options={TONE_OPTIONS}
             onChange={(tone) => editPlate(id, { tone })}
           />
-        )}
+        </div>
+      )}
+      <div className="color-row">
+        <span aria-hidden="true">Blending</span>
+        <Choice
+          label={`${name} blending`}
+          value={plate.blend}
+          options={BLEND_OPTIONS}
+          onChange={(blend) => editPlate(id, { blend })}
+        />
       </div>
-      <Choice
-        label={`${name} blending`}
-        value={plate.blend}
-        options={BLEND_OPTIONS}
-        onChange={(blend) => editPlate(id, { blend })}
-      />
     </div>
   );
 }
 
 export function ColorSection({ studio, children }: { studio: Studio; children?: React.ReactNode }) {
   const { composition, edit } = studio;
+  const colors = usedColors(composition);
   return (
     <section className="section" aria-label="Color">
-      <h3>Color</h3>
+      <div className="section-head centered">
+        <h3>Color</h3>
+        <div className="background">
+          <span aria-hidden="true">Background</span>
+          <Ink
+            subject="Background"
+            value={composition.ground}
+            used={colors}
+            onChange={(ground) => edit('ground', (current) => ({ ...current, ground }))}
+          />
+        </div>
+      </div>
       <div className="palettes">
-        <Ink
-          subject="Background"
-          value={composition.ground}
-          used={usedColors(composition)}
-          onChange={(ground) => edit('ground', (current) => ({ ...current, ground }))}
-        />
-        <div className="palette-list">
-          {PALETTES.map((palette) => (
+        {PALETTES.map((palette) => {
+          const own = [palette.ground, ...palette.inks];
+          const isCurrent =
+            palette.ground === composition.ground && colors.every((color) => own.includes(color));
+          return (
             <button
               type="button"
               key={palette.ground}
               className="palette"
               aria-label={`Use the ${palette.name} palette`}
+              aria-pressed={isCurrent}
               title={palette.name}
               style={{ backgroundColor: palette.ground }}
               onClick={() => edit('palette', (current) => applyPalette(current, palette))}
@@ -311,8 +368,8 @@ export function ColorSection({ studio, children }: { studio: Studio; children?: 
                 <span key={ink} style={{ backgroundColor: ink }} />
               ))}
             </button>
-          ))}
-        </div>
+          );
+        })}
       </div>
       {children}
     </section>

@@ -1,3 +1,4 @@
+import { contrast } from './color';
 import {
   type Composition,
   type Form,
@@ -62,23 +63,37 @@ function makeForm(random: Random, kind: FormKind, strength: number): Form {
   return { ...form, amount: form.amount * strength };
 }
 
+/** The inks that thin lines and small dots can show on this ground. */
+function legible({ ground, inks }: Palette): string[] {
+  const clear = inks.filter((ink) => contrast(ink, ground) >= 1.8);
+  return clear.length ? clear : inks;
+}
+
 /** Straight lines, one flat plate under one that follows the form, so only the moiré shows it. */
-function cloth(random: Random, { ground, inks }: Palette): Partial<Composition> {
-  const kind = random.pick(['silk', 'silk', 'lens', 'ripple', 'twist'] as const);
-  const strength = { silk: 0.65, lens: 0.95, ripple: 0.5, twist: 0.22 }[kind];
+function cloth(random: Random, palette: Palette): Partial<Composition> {
+  const { ground } = palette;
+  const inks = legible(palette);
+  const kind = random.pick(['silk', 'silk', 'silk', 'lens', 'ripple'] as const);
+  const strength = { silk: 0.65, lens: 0.95, ripple: 0.5 }[kind];
   const pattern = kind === 'silk' ? random.pick(['lines', 'lines', 'rings'] as const) : 'lines';
   const pitch = random.range(12, 17, 0.5);
   const angle = random.range(-90, 90, 1);
-  const plain = inks.length === 1;
+  const plain = palette.inks.length === 1;
+  // Nothing bends around a sphere, so the plates need an angle of their own to show there.
+  const apart = kind === 'lens' ? 2 * random.sign() : 0;
   return {
     form: makeForm(random, kind, strength),
-    a: { ...PLATE, pattern, pitch, angle, weight: 56, follow: 0, inks, tone: 'form' },
-    b: { ...PLATE, pattern, pitch: 100, weight: 52, inks: plain ? inks : [ground] },
+    a: { ...PLATE, pattern, pitch, angle, weight: 60, follow: 0, inks, tone: 'form' },
+    b: { ...PLATE, pattern, pitch: 100, angle: apart, weight: 52, inks: plain ? inks : [ground] },
   };
 }
 
 /** Dots, checks or lines that take their size and color from the form. */
-function relief(random: Random, { inks }: Palette): Partial<Composition> {
+function relief(random: Random, palette: Palette): Partial<Composition> {
+  const inks = [...legible(palette)];
+  // High places are thickest, so they carry the ink that stands out most.
+  const clarity = (ink?: string) => contrast(ink ?? palette.ground, palette.ground);
+  if (clarity(inks[0]) > clarity(inks.at(-1))) inks.reverse();
   const pattern = random.pick(['dots', 'dots', 'checks', 'lines'] as const);
   const kind = random.pick(
     pattern === 'lines'
@@ -90,12 +105,15 @@ function relief(random: Random, { inks }: Palette): Partial<Composition> {
     number,
   ];
   const press = { dots: [64, 34], checks: [100, 0], lines: [44, 32] }[pattern] as [number, number];
-  // Spheres and wells look best with every dot the same size.
-  const even = kind === 'lens' || kind === 'well' || kind === 'fold';
+  // Spheres and wells look best with every dot the same size, if color can model them.
+  const even = inks.length > 1 && (kind === 'lens' || kind === 'well' || kind === 'fold');
   const angle = pattern === 'lines' ? 0 : random.pick([0, 15, 30, 45]);
   const form = makeForm(random, kind, 1);
+  // Creases that cross the grid at a slant shear it, and a swelling fills the sheet better than a hole.
+  if (kind === 'fold') form.turn = angle + 24 * random.sign();
+  if (kind === 'well') form.amount = -form.amount;
   return {
-    form: kind === 'fold' ? { ...form, turn: angle } : form,
+    form,
     a: {
       ...PLATE,
       pattern,
@@ -148,6 +166,7 @@ function bands(random: Random, palette: Palette): Partial<Composition> {
 function crossing(random: Random, { ground, inks }: Palette): Partial<Composition> {
   const pattern: Pattern = random.pick(['rings', 'rays', 'spiral', 'frames'] as const);
   const apart = pattern === 'rays' ? 0 : random.range(70, 160, 1);
+  const lift = pattern === 'rays' ? 0 : random.range(-70, 70, 1);
   const kind = pattern === 'rays' ? 'twist' : 'flat';
   const last = inks.length - 1;
   const plate = { ...PLATE, pattern, weight: 50, follow: 100 };
@@ -160,15 +179,16 @@ function crossing(random: Random, { ground, inks }: Palette): Partial<Compositio
           { inks: ['#ffffff'], blend: 'invert' },
         ]
       : [{ inks: [inks[0] ?? ground] }, { inks: [inks[last] ?? ground] }];
-  const dark = inks.length === 1 ? { ground: '#0c0d10' } : {};
+  const dark = inks.length === 1 ? { ground: '#000000' } : {};
   return {
     ...dark,
     form: { ...makeForm(random, kind, 0.7), x: 0, y: 0 },
-    a: { ...plate, pitch, x: -apart, ...pair[0] },
+    a: { ...plate, pitch, x: -apart, y: lift, ...pair[0] },
     b: {
       ...plate,
       pitch: 100,
       x: apart,
+      y: -lift,
       follow: kind === 'twist' ? -100 : 100,
       angle: pattern === 'frames' ? 12 : 0,
       ...pair[1],
@@ -190,6 +210,8 @@ export function vary(source: Composition, seed: number): Composition {
   const random = createRandom(seed);
   const nudge = (reach: number) => (random.next() + random.next() - 1) * reach;
   const { form, a, b } = source;
+  // Nothing bends without a form, so the plates move instead. Rays must keep a common center.
+  const free = form.kind === 'flat' && a.pattern !== 'rays' ? 1 : 0;
   const settled = form.kind === 'wave' || random.next() < 0.5 ? source.seed : seed;
   return normalize(
     {
@@ -209,8 +231,16 @@ export function vary(source: Composition, seed: number): Composition {
         pitch: a.pitch * (1 + nudge(0.25)),
         angle: Math.max(-90, Math.min(90, a.angle + nudge(18))),
         weight: a.weight > 95 ? a.weight : a.weight + nudge(12),
+        x: a.x + nudge(60 * free),
+        y: a.y + nudge(60 * free),
       },
-      b: { ...b, pitch: b.pitch + nudge(2), angle: b.angle + nudge(2) },
+      b: {
+        ...b,
+        pitch: b.pitch + nudge(2 + 2 * free),
+        angle: b.angle + nudge(2),
+        x: b.x + nudge(60 * free),
+        y: b.y + nudge(60 * free),
+      },
     },
     source,
   );

@@ -2,42 +2,61 @@
 
 **Explore the art of interference.**
 
-Moiré is an optical-art pattern laboratory that runs in your browser. Lay one set of lines, rings or
-dots over another, nudge it by a degree, and large slow shapes appear that neither layer contains.
+Moiré is an optical-art instrument that runs in your browser. A hidden form bends the sheet, and one
+or two patterns are printed over it. You never see the form itself. You see what it does to the
+patterns, and the large, slow shapes that appear where two of them disagree.
 
 **[Open Moiré](https://jmjhocquard.github.io/moire/)**
 
-![Moiré on a desktop screen: red rings over paper-white rings on black, with the controls beside them](docs/screenshots/desktop.png)
+![Moiré on a desktop screen: colored dots swell into spheres, with the controls beside them in the colors of the artwork](docs/screenshots/desktop.png)
 
-<img src="docs/screenshots/mobile.png" width="320" alt="Moiré on a phone: red lines turned three degrees over black lines, with one paired slider below the artwork">
+![The sixteen studies that Moiré opens with](docs/screenshots/artworks.png)
+
+<p>
+  <img src="docs/screenshots/tablet.png" height="520" alt="Moiré on a tablet: a glowing checkerboard above two columns of controls">
+  <img src="docs/screenshots/mobile.png" height="520" alt="Moiré on a phone: colored waves above the grid of studies and a row of tabs">
+</p>
 
 ## What you can do
 
-- **Compare two layers on one scale.** Every parameter has a single scale. Layer A's pointer sits
-  above it and layer B's sits below. The bar between them is the difference, and the difference is
-  what makes the fringes.
-- **Change either layer on its own.** Each has a pattern (parallel lines, concentric rings or a dot
-  grid), rotation, spacing, stroke width, horizontal and vertical shift, and color.
-- **Drag the artwork** to slide layer B over layer A.
-- **Read the result.** For lines and dots, the app works out how far apart the fringes are, on a sheet
-  1000 units wide.
-- **Start from eight presets, or randomize.** Every preset and every random artwork comes from a seed
-  between 0 and 99999. The same seed always gives the same artwork, so a number is enough to share
-  one. Reset undoes your edits.
-- **Start a slow drift** and pause it on a frame you like.
-- **Save** an SVG, or a PNG 1000, 2000 or 3000 pixels square.
+- **Start from sixteen studies.** Each one shows a different idea: interference, relief, halftone,
+  overprinting, reversal and others.
+- **Shuffle** for a new artwork, or **Vary** the one you have. The same number always gives the same
+  shuffled artwork.
+- **Bend the form.** Choose a wave, silk, lens, fold, twist, ripple or well, or keep the sheet flat.
+- **Print one or two plates.** Each has a pattern (lines, chevrons, rings, a spiral, rays, frames, dots
+  or checks), spacing, angle, weight, position, up to five inks and a blending mode. _Follow form_
+  sets how closely a plate is bent, and _Swell_ lets the form thicken and thin it.
+- **Work on the artwork directly.** Drag to move the form or a plate. With two fingers you can also
+  size and turn it.
+- **Set exact values.** Every slider has a number beside it that you can type, and a diamond marks the
+  original value.
+- **Play** the artwork, change it while it moves, and pause on a moment you like.
+- **Undo and redo** up to 100 steps.
+- **Save** a PNG up to 3000 pixels on its longest side, or a scalable SVG, in four shapes. Or copy a
+  link that holds the whole artwork.
 
 ### Keyboard
 
-Everything works from the keyboard. On a slider, arrow keys move by the smallest step and
-<kbd>Shift</kbd> with an arrow key moves by ten times that. <kbd>Home</kbd> and <kbd>End</kbd> go to
-the ends of the scale. You can also type a value next to any slider.
+Everything works from the keyboard except dragging on the artwork, and positions can be typed instead.
+
+| Key                                                                        | Does                                  |
+| -------------------------------------------------------------------------- | ------------------------------------- |
+| Arrow keys                                                                 | Move a slider by its smallest step    |
+| <kbd>Shift</kbd> with an arrow, or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> | Move it by ten steps                  |
+| <kbd>Home</kbd>, <kbd>End</kbd>                                            | Go to the ends of a slider            |
+| <kbd>Delete</kbd>, or a double click                                       | Return a slider to its original value |
+| <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Z</kbd>                                  | Undo                                  |
+| <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>                 | Redo                                  |
+| <kbd>Esc</kbd>                                                             | Bring hidden controls back            |
 
 ## Motion and safety
 
-The artwork is still unless you start the drift. Drift speed is tied to the spacing of the pattern, so
-light and dark pass any point at most about 0.2 times per second. WCAG 2.3.1 sets the limit at three
-flashes per second. If your system asks for reduced motion, drift runs at half speed.
+The artwork is still until you press Play. Its speed is worked out from the pattern, so that light and
+dark pass any spot about once a second at most. Automated tests check that this stays below two a second
+across all studies and 150 shuffled artworks. WCAG 2.3.1 sets the limit at three flashes a second. The
+centers of spirals and rays are left out, because they cover too little to count as a flash. If your
+system asks for reduced motion, artworks move at half speed and new ones appear without a transition.
 
 High-contrast stripes can be uncomfortable to look at even when they are still. If they bother you,
 use a wider spacing or softer colors, or look away.
@@ -45,25 +64,23 @@ use a wider spacing or softer colors, or look away.
 ## Privacy
 
 Moiré has no server, account, analytics or cookies, and it stores nothing. Fonts are served with the
-app. Artwork is drawn and saved on your device.
+app. Artwork is drawn and saved on your device. A copied link contains the settings of the artwork and
+nothing else.
 
 ## Limitations
 
-- The artboard is square.
-- Edited artwork is not saved between visits and cannot be described by its seed alone. Save the SVG
-  to keep it.
-- Stroke width stops at 90% of the spacing, so a layer can never close up into a solid. Closing up the
-  spacing thins the stroke, and opening it again brings the stroke back.
-- The fringe reading considers the strongest repeats of each pattern. Fainter fringes can also be
-  visible, and with rings the spacing varies too much for one number.
-- Dot grids with a spacing below about 15 are slow to redraw, so drift can look uneven on slower
-  devices. Exact dots were chosen over faster image tiles, which blurred the interference.
-- Rings have no rotation, because they look the same at any angle.
-- Very fine patterns also interfere with the pixel grid of your screen or PNG. If you see extra
-  bands, compare with a larger PNG or the SVG.
-- Dots are stored in the SVG as zero-length dashes with round caps. This is standard SVG, but some
-  cutting and plotting software ignores it.
-- Automated tests run in Chromium only. Firefox and Safari are untested.
+- Artwork is not kept between visits, except in the address of the page. Bookmark it, copy the link or
+  save a file.
+- Very fine patterns also interfere with the pixel grid of your screen or PNG. If you see extra bands,
+  compare with a larger PNG or the SVG.
+- SVG outlines are traced from the pattern, so they are very close to the PNG but not identical. Fine
+  patterns can make files of several megabytes.
+- Multiply, Screen and Invert use CSS blend modes in the SVG. Browsers support them, but some drawing
+  programs may not.
+- Without WebGL 2, the app draws each picture by tracing it, which is much slower.
+- Links and seeds from version 1.0.0 do not work in 1.1.0. They open the first study, or a different
+  artwork.
+- Automated tests run in Chromium only. Firefox and Safari are untested, and so are screen readers.
 
 ## Development
 
@@ -96,31 +113,33 @@ To run the browser tests against a deployed copy, set its address:
 ### How it works
 
 ```
-seed ──> settings ──> scene ──┬──> artwork on screen
-                              └──> SVG file ──> PNG file
+composition ──> scene ──┬──> shader ──> screen, PNG
+                        └──> tracer ──> SVG
 ```
 
-- `src/engine/` is plain TypeScript with no React. `seeds.ts` turns a number into settings,
-  `scene.ts` turns settings into one stroked path per layer, `fringes.ts` predicts the spacing of
-  the fringes, and `drift.ts` moves layer B over time.
+- A **composition** is every setting of an artwork: a form, two plates, colors and a moment in time.
+  Links and undo steps hold compositions.
+- `src/engine/` is TypeScript without React. `resolve.ts` turns a composition into a **scene** of plain
+  numbers. `shader.ts` draws a scene with WebGL 2, and `field.ts` holds the same arithmetic in
+  TypeScript for `vector.ts`, which traces outlines in a worker.
 - `src/ui/` holds the React components. They use [Base UI](https://base-ui.com) for behavior and
-  `src/styles.css` for all styling.
-- The screen and both file formats draw the same paths. The interference is real: it comes only from
-  two layers overlapping.
-- Geometry is bounded. A layer never needs more than about 240 rows or rings, whatever the settings.
+  `src/styles.css` for all styling. The interface takes its colors from the artwork and adjusts them to
+  stay readable.
+- `stage.ts` measures how long drawings take. It uses fewer samples while things move, if it has to, and
+  redraws in full quality when they rest.
+- The interference is real. Nothing draws the fringes; they come only from the plates overlapping.
 
-For two gratings with spacings _p_ and _q_ at an angle _θ_, fringes repeat every
-_pq_ / √(*p*² + *q*² − 2*pq* cos _θ_). Randomize uses this to skip combinations whose fringes would be
-too fine or too wide to see.
+[docs/rendering.md](docs/rendering.md) explains how the rendering engine was chosen, with measurements.
 
 Pushes to `main` run every check, then deploy the tested build to GitHub Pages.
 
 ## Credits
 
 - [React](https://react.dev) and [Base UI](https://base-ui.com), MIT
-- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) by Florian Karsten and
-  [Space Mono](https://github.com/googlefonts/spacemono) by Colophon Foundry, SIL Open Font License 1.1
+- [Lucide](https://lucide.dev) icons, ISC
+- [Archivo](https://github.com/Omnibus-Type/Archivo) by Omnibus-Type, SIL Open Font License 1.1
 - Mulberry32 random number generator by Tommy Ettinger, public domain
+- OKLab color space by Björn Ottosson, public domain
 
 Full license texts ship with the app in `licenses/`.
 

@@ -110,7 +110,7 @@ export const usesSeed = ({ kind, detail }: Form) =>
 
 export function plateFields(id: PlateId, pattern: Pattern): Field<PlateKey>[] {
   const fields: Field<PlateKey>[] = [
-    { key: 'pitch', label: 'Spacing', unit: id === 'a' ? '' : '%' },
+    { key: 'pitch', label: id === 'a' ? 'Spacing' : 'Spacing of A', unit: id === 'a' ? '' : '%' },
     { key: 'angle', label: 'Angle', unit: '°' },
     { key: 'weight', label: 'Weight', unit: '%' },
     { key: 'follow', label: 'Follow form', unit: '%' },
@@ -122,8 +122,9 @@ export function plateFields(id: PlateId, pattern: Pattern): Field<PlateKey>[] {
 export const titleOf = (study: Study | null, { seed }: Composition) =>
   study ? study.name : `No. ${seed}`;
 
-export function noteOf(study: Study | null, composition: Composition): string {
-  return study ? study.note : `${sentence(describeArtwork(composition))}.`;
+/** A study's own note only fits while the study is untouched. */
+export function noteOf(study: Study | null, composition: Composition, isEdited: boolean): string {
+  return study && !isEdited ? study.note : `${sentence(describeArtwork(composition))}.`;
 }
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

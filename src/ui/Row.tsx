@@ -25,7 +25,7 @@ export function Row({ label, subject, unit = '', value, origin, range, onChange 
   const track = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const { min, max, step } = range;
-  const name = `${subject} ${label.toLowerCase()}`;
+  const name = `${subject} ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
   const travel = travelOf(value, range);
   // Fill from the point of rest: zero if the scale passes through it, 100% for a ratio.
   const rest = min < 0 ? 0 : min === 50 && max === 200 ? 100 : min;

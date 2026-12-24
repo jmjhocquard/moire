@@ -3,7 +3,8 @@ import type { Composition } from '../engine/composition';
 import { bend } from '../engine/field';
 import { buildScene } from '../engine/resolve';
 
-const NARROW = 62;
+/** Narrower than this, an o looks like a zero. */
+const NARROW = 80;
 const WIDE = 125;
 
 /** Width of each letter: the form's height where the letter would sit on the sheet. */
@@ -11,12 +12,16 @@ function widths(name: string, composition: Composition): number[] {
   const scene = buildScene(composition);
   const bent = { x: 0, y: 0, height: 0 };
   const count = [...name].length;
-  const heights = Array.from({ length: count }, (_, i) => {
+  const read = Array.from({ length: count }, (_, i) => {
     const across = ((i + 0.5) / count - 0.5) * 900;
     // Waves run down the sheet, so read them along the diagonal.
     bend(scene, across, across * 0.5, bent);
     return bent.height;
   });
+  // Neighbors share some of their width, so that a narrow o beside a wide h is not read as a zero.
+  const heights = read.map(
+    (height, i) => height / 2 + ((read[i - 1] ?? height) + (read[i + 1] ?? height)) / 4,
+  );
   const low = Math.min(...heights);
   const reach = Math.max(...heights) - low;
   return heights.map((height) =>

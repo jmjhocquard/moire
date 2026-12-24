@@ -7,11 +7,21 @@ import type { Studio } from './useStudio';
 /** What a drag on the artwork moves. */
 export type Target = 'form' | PlateId;
 
+/** What a drag really moves: the wanted target if it shows on screen, otherwise one that does. */
+export function targetOf(wanted: Target, { form, a, b }: Composition): Target | null {
+  const shows = {
+    form: form.kind !== 'flat' && (a.on || b.on),
+    a: a.on,
+    b: b.on,
+  };
+  return [wanted, 'form' as const, 'a' as const, 'b' as const].find((id) => shows[id]) ?? null;
+}
+
 interface ArtworkProps {
   studio: Studio;
   playing: boolean;
   calm: boolean;
-  target: Target;
+  target: Target | null;
   stage: RefObject<Stage | null>;
   onFrame(shown: Composition): void;
 }
@@ -23,8 +33,8 @@ interface Hold {
   from: { x: number; y: number; size: number; turn: number };
 }
 
-function read(composition: Composition, target: Target) {
-  if (target === 'form') {
+function read(composition: Composition, target: Target | null) {
+  if (target === 'form' || !target) {
     const { x, y, size, turn } = composition.form;
     return { x, y, size, turn };
   }
@@ -87,7 +97,7 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame }: Artwo
   }
 
   function grab(event: PointerEvent<HTMLCanvasElement>) {
-    if (event.button !== 0 || (hold.current?.points.size ?? 0) >= 2) return;
+    if (!target || event.button !== 0 || (hold.current?.points.size ?? 0) >= 2) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     hold.current ??= {
       points: new Map(),
@@ -101,7 +111,7 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame }: Artwo
 
   function drag(event: PointerEvent<HTMLCanvasElement>) {
     const current = hold.current;
-    if (!current?.points.has(event.pointerId)) return;
+    if (!target || !current?.points.has(event.pointerId)) return;
     current.points.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const { width, height } = event.currentTarget.getBoundingClientRect();
     const scale = 1000 / Math.min(width, height);
@@ -130,7 +140,7 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame }: Artwo
 
   const spot = read(composition, target);
   return (
-    <div className="artwork" data-held={held || undefined}>
+    <div className="artwork" data-held={held || undefined} data-fixed={!target || undefined}>
       <canvas
         ref={canvas}
         role="img"
@@ -150,7 +160,7 @@ export function Artwork({ studio, playing, calm, target, stage, onFrame }: Artwo
           top: `calc(50% + ${spot.y / 1000} * min(100cqw, 100cqh))`,
         }}
       >
-        <span>{TARGET_NAMES[target]}</span>
+        <span>{target && TARGET_NAMES[target]}</span>
       </div>
     </div>
   );

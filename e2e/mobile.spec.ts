@@ -1,18 +1,28 @@
-import { artwork, expect, field, test } from './fixtures';
+import {
+  artwork,
+  composition,
+  expect,
+  field,
+  open,
+  picture,
+  press,
+  settled,
+  test,
+} from './fixtures';
 
-test.beforeEach(async ({ page }) => {
-  await page.goto('./');
-});
+const TABS = ['Studies', 'Form', 'Plates', 'Color', 'Save'];
 
-test('the artwork stays in view while every control is reachable', async ({ page }) => {
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  );
-  expect(overflow).toBe(0);
+test('the artwork stays in view while every tab is used', async ({ page }) => {
+  await open(page);
+  for (const tab of TABS) {
+    await page.getByRole('tab', { name: tab }).click();
+    await expect(page.getByRole('tabpanel', { name: tab })).toBeVisible();
+    await expect(artwork(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Play' })).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByRole('tab', { name: 'Studies' }).click();
   await page.getByRole('link', { name: 'Source code' }).scrollIntoViewIfNeeded();
   await expect(page.getByRole('link', { name: 'Source code' })).toBeInViewport();
-  await expect(artwork(page)).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
 });
 
 for (const [width, height] of [
@@ -23,34 +33,54 @@ for (const [width, height] of [
   [820, 1180],
   [844, 390],
   [1024, 768],
+  [1180, 820],
 ] as const) {
-  test(`nothing overlaps or scrolls sideways at ${width} by ${height}`, async ({ page }) => {
+  test(`nothing is cut off or scrolls sideways at ${width} by ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.getByRole('radio', { name: 'Rings' }).first().click();
-    const note = await page.getByText('Rings have no angle.').evaluate((element) => ({
-      lines: element.scrollHeight <= element.clientHeight,
-      fits: element.scrollWidth <= element.clientWidth,
-    }));
-    expect(note).toEqual({ lines: true, fits: true });
-    const layout = await page.evaluate(() => {
-      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
-      const panel = document.querySelector('.panel');
-      const root = document.documentElement;
-      return {
-        page: [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight],
-        panel: panel ? panel.scrollWidth - panel.clientWidth : -1,
-        gap: (box('.layer .swatch')?.left ?? 0) - (box('.family:last-of-type')?.right ?? 0),
-      };
-    });
-    expect(layout).toMatchObject({ page: [0, 0], panel: 0 });
-    expect(layout.gap).toBeGreaterThanOrEqual(0);
+    await open(page, 'slipped-square');
+    const check = async () => {
+      const faults = await page.evaluate(() => {
+        const root = document.documentElement;
+        const found: string[] = [];
+        if (root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight)
+          found.push('the page scrolls');
+        for (const area of document.querySelectorAll('.panel, .sections, .pocket, .pages')) {
+          if (area.scrollWidth > area.clientWidth) found.push(`${area.className} scrolls sideways`);
+        }
+        for (const element of document.querySelectorAll(
+          'button, input, h2, .row, .choice:not(.pictures)',
+        )) {
+          if (element.closest('.strip') || element.getBoundingClientRect().width === 0) continue;
+          const { left, right } = element.getBoundingClientRect();
+          if (left < -0.5 || right > window.innerWidth + 0.5)
+            found.push(`off screen: ${element.outerHTML.slice(0, 120)}`);
+          if (element.scrollWidth > element.clientWidth + 1 && !element.matches('input'))
+            found.push(`too narrow: ${element.outerHTML.slice(0, 120)}`);
+        }
+        return found;
+      });
+      expect(faults).toEqual([]);
+    };
+    await check();
+    if (await page.getByRole('tablist').count()) {
+      for (const tab of TABS) {
+        await page.getByRole('tab', { name: tab }).click();
+        await check();
+      }
+    }
+    const box = await artwork(page).boundingBox();
+    if (!box) throw new Error('No artwork');
+    expect(box.width * box.height).toBeGreaterThan(width * height * 0.35);
     await expect(artwork(page)).toBeInViewport({ ratio: 1 });
   });
 }
 
-test('only the finger that started a drag moves the layer', async ({ page }) => {
+test('one finger moves the form, two fingers also size and turn it', async ({ page }) => {
+  await open(page, 'concertina');
+  const before = await composition(page);
   const box = await artwork(page).boundingBox();
   if (!box) throw new Error('No artwork');
+  const short = Math.min(box.width, box.height);
   const client = await page.context().newCDPSession(page);
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: [number, number][]) =>
     client.send('Input.dispatchTouchEvent', {
@@ -58,37 +88,75 @@ test('only the finger that started a drag moves the layer', async ({ page }) => 
       touchPoints: points.map(([x, y], id) => ({ x: box.x + x, y: box.y + y, id })),
     });
   await touch('touchStart', [[100, 100]]);
-  await touch('touchMove', [[139, 100]]);
+  await touch('touchMove', [[100 + short / 10, 100]]);
+  await touch('touchEnd', []);
+  const moved = await composition(page);
+  expect(moved.form.x).toBeCloseTo(before.form.x + 100, -1);
+  expect(moved.form.size).toBe(before.form.size);
+
+  // Twice as far apart, and turned by a quarter.
   await touch('touchStart', [
-    [139, 100],
-    [300, 300],
+    [150, 200],
+    [200, 200],
   ]);
   await touch('touchMove', [
-    [139, 100],
-    [310, 320],
+    [175, 170],
+    [175, 220],
+  ]);
+  await touch('touchMove', [
+    [175, 150],
+    [175, 250],
   ]);
   await touch('touchEnd', []);
-  await page.getByRole('button', { name: 'Shift x' }).click();
-  await expect(field(page, 'Layer B shift x value, units')).toHaveValue('100');
+  const pinched = await composition(page);
+  expect(pinched.form.size).toBeCloseTo(before.form.size * 2, -1);
+  expect(pinched.form.turn).toBe(before.form.turn + 90);
+  expect(pinched.a).toEqual(before.a);
+  await settled(page);
 });
 
-test('one parameter shows at a time', async ({ page }) => {
-  await expect(field(page, 'Layer A rotation value, degrees')).toBeVisible();
-  await expect(field(page, 'Layer A spacing value, units')).toBeHidden();
-  await page.getByRole('button', { name: 'Spacing' }).click();
-  await expect(field(page, 'Layer A rotation value, degrees')).toBeHidden();
-  await expect(field(page, 'Layer A spacing value, units')).toBeVisible();
+test('sliders follow a finger, and values are kept between tabs', async ({ page }) => {
+  await open(page);
+  await page.getByRole('tab', { name: 'Form' }).click();
+  const track = page.locator('.slider').first();
+  const box = await track.boundingBox();
+  if (!box) throw new Error('No slider');
+  await track.tap({ position: { x: box.width * 0.25, y: box.height / 2 } });
+  const value = await field(page, 'Form height value').inputValue();
+  expect(Math.abs(Number(value) - 25)).toBeLessThanOrEqual(2);
+  await page.getByRole('tab', { name: 'Plates' }).click();
+  await page.getByRole('tab', { name: 'Form' }).click();
+  await expect(field(page, 'Form height value')).toHaveValue(value);
+});
+
+test('play and pause sit on the artwork', async ({ page }) => {
+  await open(page);
+  await press(page, 'Play');
+  await page.waitForTimeout(500);
+  await press(page, 'Pause');
+  expect((await composition(page)).moment).toBeGreaterThan(0);
+  await picture(page);
 });
 
 test('touch targets are at least 44 pixels high', async ({ page }) => {
-  const targets = page.locator(
-    'button:visible, [role=radio]:visible, .number:visible, .scale-control:visible',
-  );
-  expect(await targets.count()).toBeGreaterThan(20);
-  const small = await targets.evaluateAll((elements) =>
-    elements
-      .filter((element) => element.getBoundingClientRect().height < 44)
-      .map((element) => element.outerHTML),
-  );
-  expect(small).toEqual([]);
+  await open(page, 'phosphor');
+  const seen: number[] = [];
+  for (const tab of TABS) {
+    await page.getByRole('tab', { name: tab }).click();
+    const targets = page.locator(
+      'button:visible, [role=radio]:visible, [role=switch]:visible, .slider:visible',
+    );
+    seen.push(await targets.count());
+    const small = await targets.evaluateAll((elements) =>
+      elements
+        .map((element) => ({ box: element.getBoundingClientRect(), html: element.outerHTML }))
+        .filter(({ box }) => box.height < 44)
+        .map(
+          ({ box, html }) =>
+            `${Math.round(box.width)}x${Math.round(box.height)} ${html.slice(0, 90)}`,
+        ),
+    );
+    expect(small, tab).toEqual([]);
+  }
+  expect(seen.reduce((sum, count) => sum + count)).toBeGreaterThan(60);
 });

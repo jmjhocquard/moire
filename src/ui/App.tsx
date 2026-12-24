@@ -30,7 +30,7 @@ import { type Composition, MAX_SEED, type PlateId } from '../engine/composition'
 import { download, type PngSize, pngBlob, svgBlob, traceSvg } from '../engine/export';
 import { encode } from '../engine/share';
 import { STUDIES } from '../engine/studies';
-import { Artwork, type Target } from './Artwork';
+import { Artwork, type Target, targetOf } from './Artwork';
 import { fileStem, noteOf, titleOf } from './copy';
 import { Picture } from './Picture';
 import { type SaveActions, SavePanel } from './SavePanel';
@@ -73,12 +73,13 @@ function IconButton({ label, disabled = false, onClick, children }: IconButtonPr
 
 export function App() {
   const studio = useStudio();
-  const { composition, study, isEdited, jumps, undo, redo } = studio;
+  const { composition, base, study, isEdited, jumps, undo, redo } = studio;
   const calm = useReducedMotion();
   const layout = useLayout();
   const [playing, setPlaying] = useState(false);
   const [plate, setPlate] = useState<PlateId>('a');
-  const [target, setTarget] = useState<Target>(composition.form.kind === 'flat' ? 'b' : 'form');
+  const [wanted, setWanted] = useState<Target>('form');
+  const [tab, setTab] = useState('studies');
   const [bare, setBare] = useState(false);
   const [message, setMessage] = useState('');
   const [progress, setProgress] = useState<number | null>(null);
@@ -86,12 +87,15 @@ export function App() {
   const title = useRef<TitleHandle>(null);
   const job = useRef<AbortController | null>(null);
   const strip = useRef<HTMLElement>(null);
+  const app = useRef<HTMLDivElement>(null);
+  const unhide = useRef<HTMLButtonElement>(null);
 
   const name = titleOf(study, composition);
   const theme = useMemo(() => themeOf(composition), [composition]);
   const { a, b, form } = composition;
   const canMove = (a.on || b.on) && (form.kind !== 'flat' || (a.on && b.on));
   const moving = playing && canMove;
+  const target = targetOf(wanted, composition);
 
   // On the root element, because popups are drawn outside the app.
   useLayoutEffect(() => {
@@ -108,17 +112,22 @@ export function App() {
     return () => clearTimeout(timer);
   }, [message]);
 
-  // A new picture starts still, with its own form ready to be dragged.
+  // A new picture starts still.
   const seen = useRef(jumps);
   useEffect(() => {
     if (seen.current === jumps) return;
     seen.current = jumps;
     setPlaying(false);
-    setTarget((current) => {
-      if (form.kind === 'flat') return current === 'form' ? 'b' : current;
-      return current;
-    });
-  }, [jumps, form.kind]);
+  }, [jumps]);
+
+  // A new artwork also has its form ready to be dragged, or else the plate that the panel shows.
+  const opened = useRef(base);
+  useEffect(() => {
+    if (opened.current === base) return;
+    opened.current = base;
+    setWanted('form');
+    setPlate(targetOf('a', base) === 'b' ? 'b' : 'a');
+  }, [base]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -134,6 +143,15 @@ export function App() {
     window.addEventListener('keydown', press);
     return () => window.removeEventListener('keydown', press);
   }, [undo, redo]);
+
+  // Hiding or showing the controls removes the button that was pressed, so move on to its opposite.
+  const wasBare = useRef(bare);
+  useEffect(() => {
+    if (wasBare.current === bare) return;
+    wasBare.current = bare;
+    const next = bare ? unhide.current : app.current?.querySelector('[aria-label="Hide controls"]');
+    if (next instanceof HTMLElement) next.focus();
+  }, [bare]);
 
   // Bring the open study into view in the strip.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the study changes.
@@ -262,17 +280,19 @@ export function App() {
     </div>
   );
 
-  const source = (
-    <a className="source" href={SOURCE}>
-      Source code
-    </a>
+  const brand = (
+    <div className="brand">
+      <h1>Moiré</h1>
+      <a className="source" href={SOURCE}>
+        Source code
+      </a>
+    </div>
   );
 
   const heading = (
     <header className="heading">
       <div className="masthead">
-        <h1>Moiré</h1>
-        {layout === 'side' && source}
+        {layout !== 'tabs' && brand}
         <div className="tools">
           <IconButton label="Undo" disabled={!studio.canUndo} onClick={undo}>
             <Undo2 aria-hidden="true" />
@@ -291,7 +311,7 @@ export function App() {
       <Title key={name} ref={title} name={name} composition={composition} />
       <p className="note">
         {isEdited && study && <span className="edited">Edited. </span>}
-        {noteOf(study, composition)}
+        {noteOf(study, composition, isEdited)}
       </p>
     </header>
   );
@@ -303,7 +323,6 @@ export function App() {
           type="button"
           key={item.id}
           className="study"
-          title={item.name}
           aria-pressed={item === study}
           onClick={() => studio.openStudy(item)}
         >
@@ -314,12 +333,13 @@ export function App() {
     </nav>
   );
 
-  const section = { studio, target, onTarget: setTarget };
+  const section = { studio, target, onTarget: setWanted };
   const choosePlate = { id: plate, onPlate: setPlate };
 
   return (
     <Tooltip.Provider delay={500}>
       <div
+        ref={app}
         className="app"
         data-layout={layout}
         data-bare={bare || undefined}
@@ -337,21 +357,20 @@ export function App() {
           <p className="status" role="status">
             {message}
           </p>
-          {layout === 'tabs' && !bare && canMove && (
-            <button
-              type="button"
-              className="overlay"
-              aria-label={moving ? 'Pause' : 'Play'}
-              onClick={toggleMotion}
-            >
-              {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-            </button>
-          )}
-          {bare && (
-            <button type="button" className="unhide" onClick={() => setBare(false)}>
-              <Eye aria-hidden="true" />
-              Show controls
-            </button>
+          {(bare || layout === 'tabs') && (
+            <div className="overlay">
+              {bare && (
+                <button ref={unhide} type="button" onClick={() => setBare(false)}>
+                  <Eye aria-hidden="true" />
+                  Show controls
+                </button>
+              )}
+              {canMove && (
+                <button type="button" aria-label={moving ? 'Pause' : 'Play'} onClick={toggleMotion}>
+                  {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                </button>
+              )}
+            </div>
           )}
         </main>
         {!bare && layout !== 'tabs' && (
@@ -371,13 +390,14 @@ export function App() {
           </>
         )}
         {!bare && layout === 'tabs' && (
-          <Tabs.Root className="pocket" defaultValue="studies">
+          <Tabs.Root className="pocket" value={tab} onValueChange={(next) => setTab(String(next))}>
             {heading}
             <div className="pages">
               <Tabs.Panel value="studies" className="page">
+                <p className="note">{noteOf(study, composition, isEdited)}</p>
                 {actions}
                 {studies}
-                {source}
+                {brand}
               </Tabs.Panel>
               <Tabs.Panel value="form" className="page">
                 <FormSection {...section} />
@@ -391,9 +411,9 @@ export function App() {
                     <div key={id} className="plate-inks">
                       <h4>
                         Plate {id.toUpperCase()}
-                        {!composition[id].on && ', off'}
+                        {!composition[id].on && ' is off'}
                       </h4>
-                      <PlateColor studio={studio} id={id} />
+                      {composition[id].on && <PlateColor studio={studio} id={id} />}
                     </div>
                   ))}
                 </ColorSection>
