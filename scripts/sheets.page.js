@@ -1,7 +1,15 @@
 // Runs in the page. Draws one sheet of small pictures with their names.
 window.drawSheet = ({ cells, columns, width = 240, height = 180, detail = 2 }) => {
-  const { STUDIES, normalize, chooseForm, choosePattern, createRenderer, centered, buildScene } =
-    window.engine;
+  const {
+    compose,
+    STUDIES,
+    normalize,
+    chooseForm,
+    choosePattern,
+    createRenderer,
+    centered,
+    buildScene,
+  } = window.engine;
   window.renderer ??= (() => {
     const canvas = document.createElement('canvas');
     return { canvas, draw: createRenderer(canvas, false) };
@@ -19,7 +27,7 @@ window.drawSheet = ({ cells, columns, width = 240, height = 180, detail = 2 }) =
   context.fillRect(0, 0, sheet.width, sheet.height);
   context.fillStyle = '#000';
   context.font = '12px sans-serif';
-  cells.forEach(({ name, study, pattern, second, form, set = {} }, i) => {
+  cells.forEach(({ name, study, pattern, second, form, set = {}, seed }, i) => {
     const plain = {
       ...first,
       ground: '#f4efe4',
@@ -28,6 +36,7 @@ window.drawSheet = ({ cells, columns, width = 240, height = 180, detail = 2 }) =
       b: { ...first.b, pitch: 104, inks: ['#111111'] },
     };
     let made = study ? STUDIES.find(({ id }) => id === study).composition : plain;
+    if (seed) made = compose(seed);
     if (pattern) made = choosePattern(made, 'a', pattern);
     if (second) made = choosePattern({ ...made, b: { ...made.b, on: true } }, 'b', second);
     if (form) made = chooseForm(made, form);

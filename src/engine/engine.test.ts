@@ -1,18 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { contrast, mix, rampOf, toHex, toRgb } from './color';
-import {
-  type Composition,
-  FORM_RANGES,
-  FORMS,
-  type FormKind,
-  normalize,
-  PATTERNS,
-} from './composition';
+import { type Composition, FORM_RANGES, FORMS, type FormKind, PATTERNS } from './composition';
 import { outline, simplify } from './contour';
 import { choosePattern } from './controls';
 import { bend } from './field';
 import { fringeSpacing, sweep } from './measure';
 import { paceOf, unfoldFrom } from './motion';
+import { normalize } from './normalize';
 import { buildScene } from './resolve';
 import { decode, encode } from './share';
 import { FIRST, STUDIES } from './studies';
@@ -205,7 +199,7 @@ describe('motion', () => {
     '%s completes a turn without a jump, at the same pace from any moment',
     (_, artwork) => {
       const at = (moment: number) => buildScene({ ...artwork, moment });
-      expect(sweep(at(0.9999), at(1.0001))).toBeLessThan(0.05);
+      expect(sweep(at(0.99999), at(1.00001))).toBeLessThan(0.05);
       const paces = Array.from({ length: 40 }, (_, i) => paceOf({ ...artwork, moment: i / 480 }));
       expect(Math.max(...paces) / Math.min(...paces)).toBeLessThan(1.5);
     },

@@ -2,11 +2,11 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import {
   type Composition,
   type Form,
-  normalize,
   type Plate,
   type PlateId,
   toSeed,
 } from '../engine/composition';
+import { normalize } from '../engine/normalize';
 import { decode, encode } from '../engine/share';
 import { FIRST, STUDIES, type Study } from '../engine/studies';
 import { compose, vary } from '../engine/variation';

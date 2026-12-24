@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type Composition, normalize } from '../engine/composition';
+import type { Composition } from '../engine/composition';
+import { formKeys } from '../engine/controls';
 import { bend, onPlate } from '../engine/field';
+import { normalize } from '../engine/normalize';
 import { buildScene } from '../engine/resolve';
 import { FIRST, STUDIES } from '../engine/studies';
 import { dragged, targetOf } from './drag';
@@ -77,7 +79,7 @@ describe('two fingers', () => {
   it('turn only what has a direction', () => {
     for (const { composition } of STUDIES) {
       const { form } = drag(composition, 'form', { x: 0, y: 0, pinch });
-      const turns = ['wave', 'silk', 'lens', 'fold'].includes(composition.form.kind);
+      const turns = formKeys(composition).includes('turn');
       expect(form.turn === composition.form.turn, composition.form.kind).toBe(!turns);
     }
     const rings = study('parallax');

@@ -1,14 +1,8 @@
 import { contrast } from './color';
-import {
-  type Composition,
-  type Form,
-  type FormKind,
-  normalize,
-  type Pattern,
-  type Plate,
-} from './composition';
+import type { Composition, Form, FormKind, Pattern, Plate } from './composition';
+import { normalize } from './normalize';
 import { createRandom, type Random } from './random';
-import { FIRST } from './studies';
+import { FIRST, WHOLE } from './studies';
 
 export interface Palette {
   name: string;
@@ -40,6 +34,8 @@ export const PALETTES: Palette[] = [
 
 const FORM: Form = { ...FIRST.composition.form, x: 0, y: 0 };
 const PLATE: Plate = { ...FIRST.composition.a, angle: 0, inks: ['#000000'] };
+/** Patterns that need more numbers set their own. */
+const SPECIAL = { count: 0, depth: 0, grade: 0, phase: 0 };
 const HIDDEN: Plate = { ...PLATE, on: false, pitch: 100 };
 
 function makeForm(random: Random, kind: FormKind, strength: number): Form {
@@ -131,6 +127,17 @@ function relief(random: Random, palette: Palette): Partial<Composition> {
   };
 }
 
+/** Rays, arms and points in proportion to the spacing. */
+function countFor(pattern: Pattern, pitch: number): Partial<Plate> {
+  const counts: Partial<Record<Pattern, number>> = {
+    rays: 2400 / pitch,
+    spiral: 612 / pitch,
+    frames: 4,
+    chevrons: 9,
+  };
+  return { count: counts[pattern] ?? 0, depth: pattern === 'chevrons' ? 100 : 0 };
+}
+
 /** Solid bands of every ink in turn. */
 function bands(random: Random, palette: Palette): Partial<Composition> {
   const inks = [...palette.inks];
@@ -160,7 +167,16 @@ function bands(random: Random, palette: Palette): Partial<Composition> {
   const place = pattern === 'rays' ? { x: form.x, y: form.y } : {};
   return {
     form,
-    a: { ...PLATE, pattern, pitch, angle, weight: 100, inks, ...place },
+    a: {
+      ...PLATE,
+      pattern,
+      pitch,
+      angle,
+      weight: 100,
+      inks,
+      ...place,
+      ...countFor(pattern, pitch),
+    },
     b: HIDDEN,
   };
 }
@@ -172,8 +188,8 @@ function crossing(random: Random, { ground, inks }: Palette): Partial<Compositio
   const lift = pattern === 'rays' ? 0 : random.range(-70, 70, 1);
   const kind = pattern === 'rays' ? 'twist' : 'flat';
   const last = inks.length - 1;
-  const plate = { ...PLATE, pattern, weight: 50, follow: 100 };
   const pitch = pattern === 'rays' ? random.range(30, 42, 1) : random.range(18, 26, 1);
+  const plate = { ...PLATE, pattern, weight: 50, follow: 100, ...countFor(pattern, pitch) };
   // Reversing only gives clean colors between black and white. Other inks print over each other.
   const pair: Partial<Plate>[] =
     inks.length === 1
@@ -199,11 +215,106 @@ function crossing(random: Random, { ground, inks }: Palette): Partial<Compositio
   };
 }
 
+/** Level lines, in thin lines colored by height or in solid bands. */
+function strata(random: Random, palette: Palette): Partial<Composition> {
+  const kind = random.pick(['silk', 'marble', 'marble', 'lattice', 'ripple'] as const);
+  const solid = random.next() < 0.5;
+  const inks = solid ? [...palette.inks, palette.ground] : legible(palette);
+  const levels = kind === 'lattice' || kind === 'ripple' ? [10, 22] : [18, 44];
+  return {
+    form: makeForm(random, kind, 1),
+    a: {
+      ...PLATE,
+      ...SPECIAL,
+      pattern: 'contours',
+      count: random.range(levels[0] as number, levels[1] as number, 1),
+      weight: solid ? 100 : random.range(44, 66, 1),
+      inks: inks.slice(0, 5),
+      tone: solid ? 'turns' : 'form',
+    },
+    b: HIDDEN,
+  };
+}
+
+/** A labyrinth, or a crystal that never repeats. */
+function growth(random: Random, palette: Palette): Partial<Composition> {
+  const pattern = random.pick(['labyrinth', 'crystal'] as const);
+  const kind = random.pick(
+    pattern === 'labyrinth'
+      ? (['silk', 'lens', 'twist', 'marble'] as const)
+      : (['flat', 'flat', 'twist', 'lens'] as const),
+  );
+  const solid = palette.inks.length > 1;
+  const labyrinth = pattern === 'labyrinth';
+  return {
+    form: makeForm(random, kind, 0.6),
+    a: {
+      ...PLATE,
+      ...SPECIAL,
+      pattern,
+      pitch: random.range(solid ? 80 : 44, solid ? 130 : 80, 1),
+      count: labyrinth ? (solid ? random.range(4, 8, 1) : 1) : random.range(4, 9, 1),
+      depth: solid ? random.range(4, 7, 1) : random.range(1, 3, 1),
+      weight: solid ? 100 : random.range(42, 58, 1),
+      swell: solid || kind === 'flat' ? 0 : random.range(-30, 30, 1),
+      inks: [...palette.inks, ...(solid ? [palette.ground] : [])].slice(0, 5),
+    },
+    b: HIDDEN,
+  };
+}
+
+/** Cubes, tunnels and needles. */
+function tiles(random: Random, palette: Palette): Partial<Composition> {
+  const pattern = random.pick(['cubes', 'cubes', 'tunnel', 'needles'] as const);
+  const kinds: Record<typeof pattern, FormKind[]> = {
+    cubes: ['silk', 'lattice', 'lens'],
+    tunnel: ['twist', 'horizon', 'lattice'],
+    needles: ['silk', 'marble', 'lattice'],
+  };
+  const inks = legible(palette);
+  const form = makeForm(random, random.pick(kinds[pattern]), pattern === 'needles' ? 0.5 : 0.75);
+  return {
+    form,
+    a: {
+      ...PLATE,
+      ...SPECIAL,
+      pattern,
+      pitch: pattern === 'cubes' ? random.range(64, 110, 1) : random.range(24, 36, 1),
+      count: random.range(24, 44, 2),
+      depth: 90,
+      angle: pattern === 'cubes' ? 0 : random.range(-30, 30, 1),
+      weight: pattern === 'needles' ? random.range(26, 42, 1) : 100,
+      inks: pattern === 'cubes' ? inks.slice(0, 3) : inks,
+      tone: pattern === 'cubes' ? 'turns' : 'form',
+    },
+    b: HIDDEN,
+  };
+}
+
+/** One wedge of level lines or bands, mirrored around the center. */
+function window(random: Random, palette: Palette): Partial<Composition> {
+  const made = (random.next() < 0.7 ? strata : bands)(random, palette);
+  return { ...made, finish: { ...WHOLE, mirror: random.range(3, 9, 1) } };
+}
+
 /** A new artwork. The same seed always gives the same one. */
 export function compose(seed: number): Composition {
   const random = createRandom(seed);
   const palette = random.pick(PALETTES);
-  const recipe = random.pick([cloth, relief, relief, bands, bands, crossing]);
+  const recipe = random.pick([
+    cloth,
+    cloth,
+    relief,
+    relief,
+    bands,
+    bands,
+    crossing,
+    strata,
+    strata,
+    growth,
+    tiles,
+    window,
+  ]);
   const made = { ...FIRST.composition, seed, ground: palette.ground, ...recipe(random, palette) };
   return normalize(made, FIRST.composition);
 }
@@ -212,7 +323,7 @@ export function compose(seed: number): Composition {
 export function vary(source: Composition, seed: number): Composition {
   const random = createRandom(seed);
   const nudge = (reach: number) => (random.next() + random.next() - 1) * reach;
-  const { form, a, b } = source;
+  const { form, a, b, c } = source;
   // Nothing bends without a form, so the plates move instead. Rays must keep a common center.
   const free = form.kind === 'flat' && a.pattern !== 'rays' ? 1 : 0;
   const settled = form.kind === 'wave' || random.next() < 0.5 ? source.seed : seed;
@@ -234,6 +345,8 @@ export function vary(source: Composition, seed: number): Composition {
         pitch: a.pitch * (1 + nudge(0.25)),
         angle: Math.max(-90, Math.min(90, a.angle + nudge(18))),
         weight: a.weight > 95 ? a.weight : a.weight + nudge(12),
+        count: a.pattern === 'frames' ? a.count : a.count * (1 + nudge(0.25)),
+        depth: a.depth * (1 + nudge(0.3)),
         x: a.x + nudge(60 * free),
         y: a.y + nudge(60 * free),
       },
@@ -243,6 +356,13 @@ export function vary(source: Composition, seed: number): Composition {
         angle: b.angle + nudge(2),
         x: b.x + nudge(60 * free),
         y: b.y + nudge(60 * free),
+      },
+      c: {
+        ...c,
+        pitch: c.pitch + nudge(2 + 2 * free),
+        angle: c.angle + nudge(2),
+        x: c.x + nudge(60 * free),
+        y: c.y + nudge(60 * free),
       },
     },
     source,

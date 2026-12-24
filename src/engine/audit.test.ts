@@ -5,7 +5,6 @@ import {
   FORM_RANGES,
   FORMS,
   type FormKind,
-  normalize,
   PATTERNS,
   type Pattern,
   PLATE_IDS,
@@ -15,6 +14,7 @@ import {
   snap,
 } from './composition';
 import { chooseForm, choosePattern, formKeys, hiddenParts, plateKeys } from './controls';
+import { normalize } from './normalize';
 import { paint } from './paint';
 import { buildScene } from './resolve';
 import { FIRST } from './studies';

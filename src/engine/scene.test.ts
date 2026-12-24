@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  type Composition,
-  FORM_RANGES,
-  FORMS,
-  normalize,
-  type Plate,
-  plateRange,
-  snap,
-} from './composition';
+import { type Composition, FORM_RANGES, FORMS, type Plate, plateRange, snap } from './composition';
+import { normalize } from './normalize';
 import { buildScene, MAX_BODIES } from './resolve';
 
 const PLATE: Plate = {
@@ -37,6 +30,7 @@ const BASE: Composition = {
   c: { ...PLATE, on: false, pitch: 100 },
   finish: { mirror: 0, split: 0, grain: 0 },
   moment: 0,
+  motion: null,
 };
 
 describe('composition limits', () => {

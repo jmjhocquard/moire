@@ -1,4 +1,5 @@
 import { FORMS, PATTERNS } from '../src/engine/composition.ts';
+import { STUDIES } from '../src/engine/studies.ts';
 
 const pairs = (rows, columns, cell) =>
   rows.flatMap((row) =>
@@ -7,6 +8,12 @@ const pairs = (rows, columns, cell) =>
 
 /** Pictures that share seed, palette and size, one change at a time. */
 export const SHEETS = {
+  studies: {
+    columns: 6,
+    width: 320,
+    height: 240,
+    cells: STUDIES.map(({ id, name }) => ({ name, study: id })),
+  },
   patterns: {
     columns: 5,
     cells: PATTERNS.map((pattern) => ({
@@ -20,6 +27,15 @@ export const SHEETS = {
     width: 170,
     height: 128,
     cells: pairs(PATTERNS, FORMS, (pattern, form) => ({ pattern, form })),
+  },
+  shuffled: {
+    columns: 9,
+    width: 200,
+    height: 150,
+    cells: Array.from({ length: 72 }, (_, i) => ({
+      name: `${(i + 1) * 613}`,
+      seed: (i + 1) * 613,
+    })),
   },
   forms: { columns: 4, cells: FORMS.map((form) => ({ name: form, pattern: 'lines', form })) },
 };

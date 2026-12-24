@@ -1,8 +1,11 @@
 export * from '../src/engine/composition';
 export * from '../src/engine/controls';
+export * from '../src/engine/motion';
+export { normalize } from '../src/engine/normalize';
 export { paint } from '../src/engine/paint';
 export { centered, createRenderer } from '../src/engine/renderer';
 export { buildScene } from '../src/engine/resolve';
 export { decode, encode } from '../src/engine/share';
 export { STUDIES } from '../src/engine/studies';
+export * from '../src/engine/timeline';
 export { compose } from '../src/engine/variation';

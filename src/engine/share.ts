@@ -3,13 +3,14 @@ import {
   type Finish,
   type Form,
   type FormKey,
-  normalize,
   PLATE_IDS,
   type Plate,
   type PlateId,
   type PlateKey,
 } from './composition';
+import { normalize } from './normalize';
 import { STUDIES, type Study } from './studies';
+import type { Ease, Motion, Shape, Track, Value } from './timeline';
 
 /**
  * An address holds a list of short settings joined by `_`, such as `aw50` for the weight of plate A.
@@ -45,6 +46,7 @@ const ORIGIN: Composition = {
   c: PLATE,
   finish: { mirror: 0, split: 0, grain: 0 },
   moment: 0,
+  motion: null,
 };
 
 const FORM_CODES: Record<FormKey | 'kind', string> = {
@@ -76,9 +78,9 @@ const PLATE_CODES: Record<keyof Plate, string> = {
 };
 const FINISH_CODES: Record<keyof Finish, string> = { mirror: 'm', split: 's', grain: 'g' };
 
-type Value = string | number | boolean | string[];
+type Setting = string | number | boolean | string[];
 
-function write(value: Value): string {
+function write(value: Setting): string {
   if (Array.isArray(value)) return value.map((color) => color.slice(1)).join('-');
   if (typeof value === 'boolean') return value ? '1' : '0';
   return String(value).replace('#', '');
@@ -100,9 +102,45 @@ function* settings(composition: Composition): Generator<[code: string, value: st
   ];
   for (const [letter, group, codes] of groups) {
     for (const [key, code] of Object.entries(codes)) {
-      yield [`${letter}${code}.`, write((group as Record<string, Value>)[key] as Value)];
+      yield [`${letter}${code}.`, write((group as Record<string, Setting>)[key] as Setting)];
     }
   }
+}
+
+const bare = (value: Value | undefined) => String(value).replace('#', '');
+const colored = (text = '') => (/^[0-9a-f]{6}$/.test(text) ? `#${text}` : '');
+
+/** A track as one setting: its path, and its wave or its keys. */
+function writeTrack({ path, on, offset, keys, wave }: Track): string {
+  const wavy = wave ? `${wave.shape},${bare(wave.low)},${bare(wave.high)},${wave.cycles}` : '';
+  const list = keys.map(({ at, value, ease }) => {
+    const curve = typeof ease === 'string' ? ease.charAt(0) : ease.join(':');
+    return `${at},${bare(value)},${curve}`;
+  });
+  return `z${path}~${on ? 1 : 0}~${offset}~${wavy}~${list.join(';')}`;
+}
+
+function readTrack(text: string): Track {
+  const [path = '', on, offset, wavy = '', list = ''] = text.split('~');
+  const isColor = path === 'ground' || path.includes('.ink.');
+  const toValue = (raw?: string) => (isColor ? colored(raw) : toNumber(raw));
+  const [shape, low, high, cycles] = wavy.split(',');
+  const wave = {
+    shape: shape as Shape,
+    low: toValue(low),
+    high: toValue(high),
+    cycles: Number(cycles),
+  };
+  const keys = list
+    .split(';')
+    .filter(Boolean)
+    .map((key) => {
+      const [at, value, curve = ''] = key.split(',');
+      const ease =
+        curve === 'h' ? 'hold' : curve.includes(':') ? curve.split(':').map(Number) : 'linear';
+      return { at: toNumber(at), value: toValue(value), ease: ease as Ease };
+    });
+  return { path, on: on === '1', offset: toNumber(offset), wave: wavy ? wave : null, keys };
 }
 
 const USUAL = new Map(settings(ORIGIN));
@@ -113,7 +151,26 @@ export function encode(composition: Composition): string {
   for (const [code, value] of settings(composition)) {
     if (USUAL.get(code) !== value) parts.push(code + value);
   }
+  const { motion } = composition;
+  if (motion) {
+    const { duration, mode, speed, reverse } = motion;
+    parts.push(`t${duration},${mode},${speed},${reverse ? 1 : 0}`);
+    parts.push(...motion.tracks.map(writeTrack));
+  }
   return parts.join('_');
+}
+
+function readMotion(parts: string[]): Motion | null {
+  const head = parts.find((part) => /^t\d/.test(part));
+  if (!head) return null;
+  const [duration, mode, speed, reverse] = head.slice(1).split(',');
+  return {
+    duration: toNumber(duration),
+    mode: mode as Motion['mode'],
+    speed: toNumber(speed),
+    reverse: reverse === '1',
+    tracks: parts.filter((part) => /^z.*~/.test(part)).map((part) => readTrack(part.slice(1))),
+  };
 }
 
 function read(parts: string[]): Composition {
@@ -126,7 +183,7 @@ function read(parts: string[]): Composition {
     Object.fromEntries(
       Object.entries(codes).map(([key, code]) => {
         const text = values.get(`${letter}${code}.`) ?? '';
-        const usual = (origin as Record<string, Value>)[key];
+        const usual = (origin as Record<string, Setting>)[key];
         if (Array.isArray(usual)) return [key, text.split('-').map((color) => `#${color}`)];
         if (typeof usual === 'boolean') return [key, text === '1'];
         return [key, typeof usual === 'number' ? toNumber(text) : text];
@@ -141,6 +198,7 @@ function read(parts: string[]): Composition {
       PLATE_IDS.map((id) => [id, group(id, PLATE_CODES, ORIGIN[id])]),
     ) as unknown as Record<PlateId, Plate>),
     finish: group('e', FINISH_CODES, ORIGIN.finish) as unknown as Finish,
+    motion: readMotion(parts),
   };
 }
 

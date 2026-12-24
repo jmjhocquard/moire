@@ -315,6 +315,10 @@ export function buildScene(composition: Composition, rest: Composition = composi
   // back: rings and spirals do not repeat along the way, so starting over would show as a jump.
   const slide = form.kind === 'flat' ? 0.5 * Math.sin(time) : 0;
 
+  // A single plate on a flat sheet has nothing to sway across, so its repeats move along instead.
+  const printed = PLATE_IDS.filter((id) => composition[id].on);
+  const alone = form.kind === 'flat' && printed.length === 1 ? moment % 1000 : 0;
+
   const [toneBase, toneScale] = TONE[form.kind];
   const scene: Scene = {
     ground: composition.ground,
@@ -344,6 +348,7 @@ export function buildScene(composition: Composition, rest: Composition = composi
     if (!plate.on || (plate.pattern === 'contours' && form.kind === 'flat')) continue;
     const moved = id === 'a' ? 0 : id === 'b' ? slide : -slide;
     const made = resolvePlate(id, plate, a, moved, composition);
+    if (alone) made.shift += alone * cycleOf(plate.pattern, made.byForm ? 1 : plate.inks.length);
     if (plate.pattern === 'rays' || plate.pattern === 'tunnel') {
       made.hub = ((HUB_PITCH * made.count) / TURN) * stretchAtCenter(scene, made);
     }
