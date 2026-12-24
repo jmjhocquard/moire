@@ -285,6 +285,8 @@ test('kept artworks that look the same are told apart', async ({ page }) => {
     .getByRole('button', { name: /^Rename or delete/ })
     .click();
   await press(page, 'Delete Deep water');
+  // Focus goes on to the artwork that is left first.
+  await expect(page.locator('.kept .study', { hasText: 'Shallows' })).toBeFocused();
   await page.getByRole('status').getByRole('button', { name: 'Undo' }).focus();
   await page.keyboard.press('Enter');
   await expect(kept).toHaveCount(2);
