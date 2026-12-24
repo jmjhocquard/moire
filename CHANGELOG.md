@@ -21,7 +21,8 @@
 ### Fixed
 
 - Small pictures of the studies no longer hold up the page while they are drawn
-- Without a graphics card, the page keeps answering while it plays, and draws many times faster
+- Without a graphics card, the page keeps answering while it plays, and shows five to seven times as many
+  pictures a second on two cores, at a lower resolution while they move
 - An artwork is not lost when the page is reloaded right after a change
 - The controls can be used in high contrast modes that replace colors, and at 400% zoom
 - Focus stays in place when a value is typed or put back

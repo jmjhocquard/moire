@@ -99,12 +99,12 @@ The eleventh form, Flat, leaves the sheet as it is, so that plates only meet eac
 - **Waves** instead of keys: sine, triangle, saw, pulse or wander, with low and high values and a number
   of cycles.
 - **Time:** length, speed, direction, loop, ping-pong or once, and a phase offset for each track.
-- **Presets** that suit any artwork: Drift, Travel, Breathe, Zoom, Orbit, Tilt, Bloom and Recolor. Each
-  is made as long as it has to be to stay calm.
+- **Presets** that fit themselves to the artwork: Drift, Travel, Breathe, Zoom, Orbit, Tilt, Bloom and
+  Recolor. Each is made as long as it has to be to stay calm, and declines an artwork that would flash.
 - **Help with loops.** Moiré tells you which track jumps where it starts over.
 
 Every frame is worked out from its position in time alone. Playing on a slow computer skips frames, but
-never slows the motion down, and an exported file is the same whatever machine made it.
+never slows the motion down, and a file holds the same frames at the same times whatever machine made it.
 
 ## Saving
 
@@ -117,7 +117,7 @@ never slows the motion down, and an exported file is the same whatever machine m
 | GIF         | An animation, 10 to 50 frames a second | 320 to 800 px, 256 colors | Yes         |
 | PNG frames  | Every frame without loss, in one ZIP   | 1000 to 4000 px           | Yes         |
 
-Pick a shape, the number of runs and, for videos, a quality. Saving shows its progress and can be
+Pick a shape, how often it repeats and, for videos, a quality. Saving shows its progress and can be
 canceled. If your browser cannot make a format at a size, Moiré says so and does not swap in another.
 
 **Vector or raster?** The SVG holds outlines of the patterns, so it scales without limit. It keeps every
@@ -182,7 +182,17 @@ out grain and transparent backgrounds. Videos need WebCodecs.
 
 ## Speed
 
-<!-- speed -->
+Measured in a window of 1440 by 900 pixels, on a machine that was also busy with other work:
+
+|                             | Graphics card (Radeon RX 9070 XT) | No graphics card (16 threads) |
+| --------------------------- | --------------------------------- | ----------------------------- |
+| Playing a moving study      | 56 to 60 pictures a second        | 29 to 43 pictures a second    |
+| From a click to the screen  | 18 ms, at worst 91 ms             | 37 ms, at worst 169 ms        |
+| PNG of 3000 by 3000 pixels  | 0.7 s                             | 5.2 s                         |
+| MP4, 24 frames of 720 × 720 | 0.8 s                             | 3.3 s                         |
+
+Without a graphics card, moving pictures have a lower resolution. They become sharp again at rest. On two
+cores, this version plays five to seven times as many pictures a second as 1.1.0, at a lower resolution.
 
 [docs/rendering.md](docs/rendering.md) has all measurements, and how the rendering engine was chosen.
 

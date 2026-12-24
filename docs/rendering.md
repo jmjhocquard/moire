@@ -24,34 +24,65 @@ frame took 241 ms in software when those choices were uniforms, and 102 ms when 
 constant. The renderer therefore compiles a shader for each kind of scene in the background. It
 fixes the choices but not the numbers, so moving a slider never waits for a new shader.
 
-## The finished renderer
+The renderer has since gone further. It writes out a shader for each kind of scene, with only the
+patterns, forms and inks that the scene uses. While that shader compiles in the background, a general
+one stands in.
 
-Measured on the same day with the sixteen studies, moving, each frame forced to finish with
-`readPixels`. The machine was busy with other work. The software column is therefore the fastest of ten
-frames, and even that varied between runs.
+## Version 1.2.0
 
-| Measure                                          | GPU                  | Software         |
-| ------------------------------------------------ | -------------------- | ---------------- |
-| One frame, by study                              | 1.9 to 3.5 ms        | 76 to 249 ms     |
-| Size and samples per pixel of that frame         | 2560 by 1600, four   | 1100 by 800, one |
-| Playing Phosphor in a window of 1440 by 900      | 57 to 60 a second    | 7 a second       |
-| Saving Phosphor as a PNG of 3000 by 3000 pixels  | 0.6 to 0.9 s         | 40 to 95 s       |
+Measured on 2026-12-24 with `node scripts/benchmark.mjs`, once on an AMD Radeon RX 9070 XT and once in
+software (SwiftShader on a processor with 16 threads). Other programs kept the machine partly busy, so
+expect other numbers elsewhere. The window was 1440 by 900 pixels.
 
-While things move, the app lowers the samples per pixel, and then the resolution, to keep up. The GPU
-kept nine samples per pixel while playing. Software rendering fell to one sample at 60% of the
-resolution, and drew in full quality again at rest. Without a graphics card, motion is a slide show, but
-every still picture and every export is the same.
+| Measure                                                           | Graphics card      | Software           |
+| ----------------------------------------------------------------- | ------------------ | ------------------ |
+| One frame of 896 by 715 pixels, fastest to slowest study          | 1.7 to 2.5 ms      | 19 to 44 ms        |
+| Samples per pixel of that frame                                   | nine               | one                |
+| The same artwork with one, two and three plates                   | 2.3, 2.5, 2.5 ms   | 62, 92, 159 ms     |
+| From opening the page to a finished picture                       | 2.0 s              | 1.7 to 2.2 s       |
+| Playing four moving studies                                       | 56 to 60 a second  | 29 to 43 a second  |
+| From a click to the next frame, usual and worst                   | 18 and 91 ms       | 37 and 169 ms      |
+| Memory for JavaScript objects                                     | 10 MB              | 9 MB               |
+| PNG of 3000 by 3000 pixels                                        | 0.7 s              | 5.2 s              |
+| MP4, 24 frames of 720 by 720 pixels                               | 0.8 s              | 3.3 s              |
+| WebM, 24 frames of 720 by 720 pixels                              | 0.5 s              | 4.1 s              |
+| GIF, 25 frames of 480 by 480 pixels                               | 0.7 s              | 2.8 s              |
+| PNG frames, 24 of 1000 by 1000 pixels                             | 0.5 s              | 6.9 s              |
 
-A PNG is drawn in tiles, because nothing else reaches the screen while one is being drawn. A tile of 500
-by 500 pixels took up to 2.3 s in software. The first tiles are therefore 160 pixels wide, and later ones
-are sized to take about 0.15 s each.
+One frame is the fastest of 15 with the graphics card and of 4 in software, each forced to finish by
+reading a pixel. The software frames cover every sixth study. The row with plates is one artwork, which
+is slower than those. Saving starts with an engine that has no shader ready yet.
+
+### Against version 1.1.0, without a graphics card
+
+Phosphor, playing in the same window, three runs of each version by turns.
+
+| Measure                         | 1.1.0, two cores | 1.2.0, two cores | 1.1.0, all cores | 1.2.0, all cores |
+| ------------------------------- | ---------------: | ---------------: | ---------------: | ---------------: |
+| Pictures of the artwork, a second |        3.1 to 3.5 |         16 to 22 |          5 to 12 |         19 to 30 |
+| Frames of the page, a second    |           4 to 5 |         53 to 56 |          8 to 23 |         48 to 56 |
+| Size of a picture while moving  |       658 by 509 |       358 by 279 |       658 by 509 |  up to 538 by 419 |
+
+So 1.2.0 draws five to seven times as many pictures on two cores, but smaller ones. At rest both draw in
+full size and quality. The two versions move the study in different ways, so this compares the experience
+and not only the shader.
+
+The page itself no longer waits. A picture that takes long is drawn in strips, out of sight, and the page
+can answer between them. The small pictures of the library are drawn in a worker. On two cores without a
+graphics card, the longest time that the page was held up while it opened was 0.14 s. In 1.1.0 the small
+pictures alone held it up for 2.3 s in total, and for 9.1 s before that was first improved.
+
+### Download
+
+The page needs 199 kB of script, 7 kB of styles and up to 210 kB of fonts, compressed. The video encoder
+(196 kB), the GIF encoder (4 kB) and the ZIP writer (3 kB) load only when someone saves such a file.
 
 ## SVG
 
 SVG export traces the pattern in a worker, which took up to 2.3 s for the artwork measured here. That is
-too slow to animate but well suited to export. The studies make files of 0.03 to 0.75 MB. Dots at the
+too slow to animate but well suited to export. The studies of 1.1.0 made files of 0.03 to 0.75 MB. Dots at the
 finest spacing on both plates made one of 7.7 MB in 11 s.
 
-Across 75 compositions at 800 by 600 pixels (16 studies, 35 shuffled and 24 varied), traced files differ
-from the shader by 0.3 to 5.1 levels out of 255 on average, and at most 1.0% of pixels differ by more
-than 70 levels.
+In 1.1.0, across 75 compositions at 800 by 600 pixels (16 studies, 35 shuffled and 24 varied), traced files differed
+from the shader by 0.3 to 5.1 levels out of 255 on average, and at most 1.0% of pixels differed by more
+than 70 levels. The browser tests now compare both ways of drawing for every pattern on every form.

@@ -86,10 +86,15 @@ async function using() {
   await page.evaluate(() => {
     window.drawings = 0;
     const { prototype } = WebGL2RenderingContext;
-    const { drawArrays } = prototype;
+    const { drawArrays, blitFramebuffer } = prototype;
+    // A picture made in strips counts once, when it is copied to the screen.
     prototype.drawArrays = function (...args) {
-      window.drawings++;
+      if (!this.isEnabled(this.SCISSOR_TEST)) window.drawings++;
       return drawArrays.apply(this, args);
+    };
+    prototype.blitFramebuffer = function (...args) {
+      window.drawings++;
+      return blitFramebuffer.apply(this, args);
     };
     document.addEventListener(
       'click',
@@ -114,7 +119,7 @@ async function using() {
       await new Promise((resolve) => setTimeout(resolve, 3000));
       return (window.drawings * 1000) / (performance.now() - start);
     });
-    console.log(`playing ${name}: ${rate.toFixed(0)} drawings a second`);
+    console.log(`playing ${name}: ${rate.toFixed(0)} pictures a second`);
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
   }
   const waits = (await page.evaluate(() => window.waits)).sort((a, b) => a - b);
