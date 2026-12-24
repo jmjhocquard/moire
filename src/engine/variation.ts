@@ -1,0 +1,212 @@
+import {
+  type Composition,
+  type Form,
+  type FormKind,
+  normalize,
+  type Pattern,
+  type Plate,
+} from './composition';
+import { createRandom, type Random } from './random';
+import { FIRST } from './studies';
+
+interface Palette {
+  ground: string;
+  /** From the low places of a form to the high ones. */
+  inks: string[];
+}
+
+export const PALETTES: Palette[] = [
+  { ground: '#ffffff', inks: ['#23246b', '#0f8f86', '#8fd6cf', '#ffb199', '#ff5a3c'] },
+  { ground: '#fbf9f2', inks: ['#0a0a0c'] },
+  { ground: '#0c0d10', inks: ['#ffffff'] },
+  { ground: '#140a3c', inks: ['#ff3d7f', '#6a2be0', '#1fb6ff', '#fff25a'] },
+  { ground: '#ffb3c7', inks: ['#2a0a2e', '#a90f32', '#ff5a36', '#1f49e0'] },
+  { ground: '#04123d', inks: ['#0a3cff', '#00c2ff', '#f2fff6'] },
+  { ground: '#0f5c4a', inks: ['#ff4d8d', '#ffb3d1', '#fff7e0'] },
+  { ground: '#f6efe0', inks: ['#152a4e', '#0a7e8c', '#f7b32b', '#f04a23'] },
+  { ground: '#ffd21f', inks: ['#1a1a5e', '#d7263d', '#ff7a1a'] },
+  { ground: '#ff5b3a', inks: ['#12204d', '#1e5bd9', '#7fd0ff', '#ffffff'] },
+  { ground: '#dfe8e1', inks: ['#12372a', '#c1440e', '#f2a541'] },
+  { ground: '#2b0f1f', inks: ['#8f1d4f', '#f0503c', '#ffc48c', '#fff4de'] },
+  { ground: '#cfe3f7', inks: ['#0b2a6f', '#2f6fed', '#e8433f'] },
+  { ground: '#10231c', inks: ['#1f7a4d', '#b6d94c', '#f8f4d8'] },
+];
+
+const FORM: Form = { ...FIRST.composition.form, x: 0, y: 0 };
+const PLATE: Plate = { ...FIRST.composition.a, angle: 0, inks: ['#000000'] };
+const HIDDEN: Plate = { ...PLATE, on: false, pitch: 100 };
+
+function makeForm(random: Random, kind: FormKind, strength: number): Form {
+  const between = (min: number, max: number) => random.range(min, max, 1);
+  const settings: Record<FormKind, Partial<Form>> = {
+    flat: {},
+    wave: { amount: between(60, 95), size: between(480, 900), detail: between(40, 100) },
+    silk: { amount: between(34, 56), size: between(850, 1300), detail: between(45, 80) },
+    lens: {
+      amount: between(75, 95),
+      size: between(260, 430),
+      detail: between(1, 5),
+      turn: between(-150, -30),
+    },
+    fold: { amount: between(65, 100), size: between(70, 130), detail: between(1, 4) },
+    twist: { amount: between(35, 85) * random.sign(), size: between(380, 600), detail: 1 },
+    ripple: { amount: between(50, 85), size: between(200, 340), detail: between(1, 3) },
+    well: { amount: between(60, 100), size: between(180, 340), detail: 1 },
+  };
+  const form = { ...FORM, kind, x: between(-160, 160), y: between(-120, 120), ...settings[kind] };
+  return { ...form, amount: form.amount * strength };
+}
+
+/** Straight lines, one flat plate under one that follows the form, so only the moiré shows it. */
+function cloth(random: Random, { ground, inks }: Palette): Partial<Composition> {
+  const kind = random.pick(['silk', 'silk', 'lens', 'ripple', 'twist'] as const);
+  const strength = { silk: 0.65, lens: 0.95, ripple: 0.5, twist: 0.22 }[kind];
+  const pattern = kind === 'silk' ? random.pick(['lines', 'lines', 'rings'] as const) : 'lines';
+  const pitch = random.range(12, 17, 0.5);
+  const angle = random.range(-90, 90, 1);
+  const plain = inks.length === 1;
+  return {
+    form: makeForm(random, kind, strength),
+    a: { ...PLATE, pattern, pitch, angle, weight: 56, follow: 0, inks, tone: 'form' },
+    b: { ...PLATE, pattern, pitch: 100, weight: 52, inks: plain ? inks : [ground] },
+  };
+}
+
+/** Dots, checks or lines that take their size and color from the form. */
+function relief(random: Random, { inks }: Palette): Partial<Composition> {
+  const pattern = random.pick(['dots', 'dots', 'checks', 'lines'] as const);
+  const kind = random.pick(
+    pattern === 'lines'
+      ? (['ripple', 'silk'] as const)
+      : (['lens', 'silk', 'ripple', 'fold', 'well'] as const),
+  );
+  const [min, max] = { dots: [21, 33], checks: [44, 80], lines: [13, 18] }[pattern] as [
+    number,
+    number,
+  ];
+  const press = { dots: [64, 34], checks: [100, 0], lines: [44, 32] }[pattern] as [number, number];
+  // Spheres and wells look best with every dot the same size.
+  const even = kind === 'lens' || kind === 'well' || kind === 'fold';
+  const angle = pattern === 'lines' ? 0 : random.pick([0, 15, 30, 45]);
+  const form = makeForm(random, kind, 1);
+  return {
+    form: kind === 'fold' ? { ...form, turn: angle } : form,
+    a: {
+      ...PLATE,
+      pattern,
+      pitch: random.range(min, max, 1),
+      angle,
+      weight: even ? Math.max(86, press[0]) : press[0],
+      swell: even ? 0 : press[1],
+      inks,
+      tone: 'form',
+    },
+    b: HIDDEN,
+  };
+}
+
+/** Solid bands of every ink in turn. */
+function bands(random: Random, palette: Palette): Partial<Composition> {
+  const inks = [...palette.inks];
+  if (inks.length < 4) inks.splice(random.range(0, inks.length, 1), 0, palette.ground);
+  const pattern = random.pick([
+    'lines',
+    'lines',
+    'rays',
+    'frames',
+    'chevrons',
+    'spiral',
+    'rings',
+  ] as const);
+  const kinds: Record<typeof pattern, FormKind[]> = {
+    lines: ['wave', 'silk', 'wave'],
+    rays: ['twist'],
+    frames: ['twist', 'silk'],
+    chevrons: ['silk', 'wave'],
+    spiral: ['silk', 'twist'],
+    rings: ['silk', 'ripple'],
+  };
+  const kind = random.pick(kinds[pattern]);
+  const form = makeForm(random, kind, 1);
+  // Waves run across the lines, so the lines must not lie along them.
+  const angle = kind === 'wave' ? random.range(62, 90, 1) : random.range(-45, 45, 1);
+  const pitch = random.range(20, 36, 1);
+  const place = pattern === 'rays' ? { x: form.x, y: form.y } : {};
+  return {
+    form,
+    a: { ...PLATE, pattern, pitch, angle, weight: 100, inks, ...place },
+    b: HIDDEN,
+  };
+}
+
+/** Two simple figures, each reversing the other. */
+function crossing(random: Random, { ground, inks }: Palette): Partial<Composition> {
+  const pattern: Pattern = random.pick(['rings', 'rays', 'spiral', 'frames'] as const);
+  const apart = pattern === 'rays' ? 0 : random.range(70, 160, 1);
+  const kind = pattern === 'rays' ? 'twist' : 'flat';
+  const last = inks.length - 1;
+  const plate = { ...PLATE, pattern, weight: 50, follow: 100 };
+  const pitch = pattern === 'rays' ? random.range(30, 42, 1) : random.range(18, 26, 1);
+  // Reversing only gives clean colors between black and white. Other inks print over each other.
+  const pair: Partial<Plate>[] =
+    inks.length === 1
+      ? [
+          { inks: ['#ffffff'], blend: 'cover' },
+          { inks: ['#ffffff'], blend: 'invert' },
+        ]
+      : [{ inks: [inks[0] ?? ground] }, { inks: [inks[last] ?? ground] }];
+  const dark = inks.length === 1 ? { ground: '#0c0d10' } : {};
+  return {
+    ...dark,
+    form: { ...makeForm(random, kind, 0.7), x: 0, y: 0 },
+    a: { ...plate, pitch, x: -apart, ...pair[0] },
+    b: {
+      ...plate,
+      pitch: 100,
+      x: apart,
+      follow: kind === 'twist' ? -100 : 100,
+      angle: pattern === 'frames' ? 12 : 0,
+      ...pair[1],
+    },
+  };
+}
+
+/** A new artwork. The same seed always gives the same one. */
+export function compose(seed: number): Composition {
+  const random = createRandom(seed);
+  const palette = random.pick(PALETTES);
+  const recipe = random.pick([cloth, relief, relief, bands, bands, crossing]);
+  const made = { ...FIRST.composition, seed, ground: palette.ground, ...recipe(random, palette) };
+  return normalize(made, FIRST.composition);
+}
+
+/** The same idea, slightly displaced: every measure moves a little and the form may resettle. */
+export function vary(source: Composition, seed: number): Composition {
+  const random = createRandom(seed);
+  const nudge = (reach: number) => (random.next() + random.next() - 1) * reach;
+  const { form, a, b } = source;
+  const settled = form.kind === 'wave' || random.next() < 0.5 ? source.seed : seed;
+  return normalize(
+    {
+      ...source,
+      seed: settled,
+      form: {
+        ...form,
+        amount: form.amount * (1 + nudge(0.3)),
+        size: form.size * (1 + nudge(0.3)),
+        turn: form.turn + nudge(24),
+        detail: form.detail + nudge(form.detail > 5 ? 24 : 1.6),
+        x: form.x + nudge(140),
+        y: form.y + nudge(110),
+      },
+      a: {
+        ...a,
+        pitch: a.pitch * (1 + nudge(0.25)),
+        angle: Math.max(-90, Math.min(90, a.angle + nudge(18))),
+        weight: a.weight > 95 ? a.weight : a.weight + nudge(12),
+      },
+      b: { ...b, pitch: b.pitch + nudge(2), angle: b.angle + nudge(2) },
+    },
+    source,
+  );
+}

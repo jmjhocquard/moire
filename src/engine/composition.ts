@@ -29,6 +29,12 @@ export type Pattern = (typeof PATTERNS)[number];
 export const BLENDS = ['cover', 'overprint', 'light', 'invert'] as const;
 export type Blend = (typeof BLENDS)[number];
 
+/** `turns`: repeats take the inks in turn. `form`: inks run in steps from the low to the high. */
+export const TONES = ['turns', 'form'] as const;
+export type Tone = (typeof TONES)[number];
+
+export const MAX_INKS = 5;
+
 export interface Form {
   kind: FormKind;
   /** Strength of the distortion, in percent. Negative values turn it inside out. */
@@ -58,8 +64,9 @@ export interface Plate {
   swell: number;
   x: number;
   y: number;
-  /** One to three inks, used in turn. */
+  /** One to five inks. */
   inks: string[];
+  tone: Tone;
   blend: Blend;
 }
 
@@ -168,7 +175,7 @@ export function normalizeForm(form: Form, fallback: Form): Form {
 }
 
 export function normalizePlate(id: PlateId, plate: Plate, fallback: Plate): Plate {
-  const inks = (Array.isArray(plate.inks) ? plate.inks : fallback.inks).slice(0, 3);
+  const inks = (Array.isArray(plate.inks) ? plate.inks : fallback.inks).slice(0, MAX_INKS);
   return {
     ...numbers<PlateKey>(plate, PLATE_RANGES[id], fallback),
     on: Boolean(plate.on),
@@ -176,6 +183,7 @@ export function normalizePlate(id: PlateId, plate: Plate, fallback: Plate): Plat
     inks: inks.length
       ? inks.map((ink, i) => color(ink, fallback.inks[i] ?? '#000000'))
       : fallback.inks,
+    tone: option(plate.tone, TONES, fallback.tone),
     blend: option(plate.blend, BLENDS, fallback.blend),
   };
 }

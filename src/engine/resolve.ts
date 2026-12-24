@@ -1,3 +1,4 @@
+import { rampOf } from './color';
 import {
   BLENDS,
   type Composition,
@@ -25,7 +26,9 @@ export interface ScenePlate {
   swell: number;
   x: number;
   y: number;
+  /** Colors in drawing order: the inks themselves, or steps between them when they follow the form. */
   inks: string[];
+  byForm: boolean;
   /** Index into BLENDS. */
   blend: number;
   /** Number of rays, or arms of a spiral. */
@@ -54,13 +57,13 @@ export interface Scene {
   bodyCount: number;
   /** Wave vector x and y, phase, and share, for silk. */
   sines: Float32Array;
+  /** Turns a height into a position along the inks: `toneBase + toneScale * height`. */
+  toneBase: number;
+  toneScale: number;
   plates: ScenePlate[];
 }
 
 const TURN = Math.PI * 2;
-
-/** How far apart rays may crowd before the center is left open, in units. */
-export const HUB_PITCH = 1.5;
 
 /** Whether a sphere would stay clear of the ones already placed. */
 function isClear(bodies: Float32Array, placed: number, x: number, y: number, radius: number) {
@@ -133,6 +136,25 @@ function placeSines(seed: number, sines: Float32Array, time: number): void {
   }
 }
 
+/** Heights run from -1 to 1, except where a form only rises from, or sinks into, flat ground. */
+const TONE: Record<FormKind, [base: number, scale: number]> = {
+  flat: [0, 0],
+  wave: [0.5, 0.5],
+  silk: [0.5, 0.75],
+  lens: [0.5, 0.5],
+  fold: [0, -1],
+  twist: [0, 1],
+  ripple: [0.5, 0.5],
+  well: [0, 1],
+};
+
+/** Rays and spiral arms come in multiples of the inks, so colors meet where the circle closes. */
+function armsOf(plate: Plate, pitch: number): number {
+  const inks = plate.tone === 'turns' ? plate.inks.length : 1;
+  const wanted = plate.pattern === 'rays' ? Math.max(6, 2400 / pitch) : 3;
+  return Math.max(1, Math.round(wanted / inks)) * inks;
+}
+
 function resolvePlate(id: PlateId, plate: Plate, a: Plate, slide: number): ScenePlate {
   const pitch = id === 'a' ? plate.pitch : (a.pitch * plate.pitch) / 100;
   const degrees = id === 'a' ? plate.angle : a.angle + plate.angle;
@@ -150,9 +172,10 @@ function resolvePlate(id: PlateId, plate: Plate, a: Plate, slide: number): Scene
     swell: plate.swell / 100,
     x: plate.x - sin * slide * pitch,
     y: plate.y + cos * slide * pitch,
-    inks: plate.inks,
+    inks: plate.tone === 'form' ? rampOf(plate.inks) : plate.inks,
+    byForm: plate.tone === 'form',
     blend: BLENDS.indexOf(plate.blend),
-    arms: plate.pattern === 'rays' ? Math.max(6, Math.round(2400 / pitch)) : 3,
+    arms: armsOf(plate, pitch),
   };
 }
 
@@ -172,6 +195,7 @@ export function buildScene(composition: Composition): Scene {
   const plates: ScenePlate[] = [];
   if (a.on) plates.push(resolvePlate('a', a, a, 0));
   if (b.on) plates.push(resolvePlate('b', b, a, slide));
+  const [toneBase, toneScale] = TONE[form.kind];
   return {
     ground: composition.ground,
     form: INDEX[form.kind],
@@ -186,6 +210,8 @@ export function buildScene(composition: Composition): Scene {
     bodies,
     bodyCount,
     sines,
+    toneBase,
+    toneScale,
     plates,
   };
 }

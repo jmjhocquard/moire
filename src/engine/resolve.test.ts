@@ -21,6 +21,7 @@ const PLATE: Plate = {
   x: 0,
   y: 0,
   inks: ['#000000'],
+  tone: 'turns',
   blend: 'cover',
 };
 const BASE: Composition = {
