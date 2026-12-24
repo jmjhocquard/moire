@@ -383,7 +383,7 @@ test('study pictures survive a change of zoom', async ({ page }) => {
         return copy.getImageData(0, 0, canvas.width, 20).data.every((value) => value === 0);
       }).length;
     });
-  await expect.poll(blank, { timeout: 15_000 }).toBe(0);
+  await expect.poll(blank).toBe(0);
   const width = await page.locator('.study canvas').first().getAttribute('width');
   await page.evaluate(() => {
     Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
