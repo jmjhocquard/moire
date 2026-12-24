@@ -25,17 +25,36 @@ const CHOICES = [
 ] as const;
 export type Choices = Record<(typeof CHOICES)[number], string>;
 
+/** Marks the functions of a plate and the loop that prints the plates. */
+const CUT = '//---\n';
+
 const float = (value: number) => (Number.isInteger(value) ? `${value}.0` : `${value}`);
+
+/**
+ * A copy of the functions for each plate, with its number written out. In a loop over the plates the
+ * compiler cannot know which pattern it deals with, so every pixel would pay for all of them.
+ */
+function unrolled(source: string, plates: number): string {
+  const [before = '', functions = '', between = '', body = '', after = ''] = source.split(CUT);
+  const names = [...functions.matchAll(/^\w+ (\w+)\(int plate/gm)].map(([, name]) => name);
+  const calls = new RegExp(`\\b(${names.join('|')})\\((?:int plate|plate|i)(?:, )?`, 'g');
+  const copies = (text: string, plate: RegExp) =>
+    Array.from({ length: plates }, (_, i) =>
+      text.replace(calls, `$1${i}(`).replace(plate, `${i}`),
+    ).join('');
+  const steps = body.replace(/^ *for .*\{\n/, '{\n');
+  return before + copies(functions, /\bplate\b/g) + between + copies(steps, /\bi\b/g) + after;
+}
 
 /** Samples are always fixed: some drivers reject slopes measured inside a loop of varying length. */
 export function fragment(samples: number, choices?: Choices): string {
   let source = FRAGMENT.replace('uniform int uSamples', `const int uSamples = ${samples}`);
-  if (!choices) return source;
+  if (!choices) return source.replaceAll(CUT, '');
   for (const name of CHOICES) {
     const declaration = new RegExp(`uniform (\\w+) ${name}(\\[${MAX_PLATES}\\])?;`);
     source = source.replace(declaration, `const $1 ${name}$2 = ${choices[name]};`);
   }
-  return source;
+  return unrolled(source, Number(choices.uPlateCount));
 }
 
 /** The functions mirror `field.ts` and `paint.ts`. Change them together. */
@@ -233,7 +252,20 @@ vec3 bend(vec2 p) {
   return b;
 }
 
-float grade(int plate, float v) {
+float framed(vec2 q, float sides) {
+  if (sides == 4.0) return max(abs(q.x), abs(q.y));
+  float sector = TAU / sides;
+  float angle = atan(q.x, -q.y) + sector / 2.0;
+  return length(q) * cos(angle - sector * floor(angle / sector) - sector / 2.0);
+}
+
+// Area under a train of pulses of width w, centered on whole numbers.
+float pulses(float x, float w) {
+  x += 0.5;
+  return floor(x) * w + clamp(fract(x) - 0.5 + w / 2.0, 0.0, w);
+}
+
+${CUT}float grade(int plate, float v) {
   if (!uGraded[plate]) return v;
   vec2 g = uGrade[plate];
   return sign(v) * g.y * (exp(g.x * abs(v)) - 1.0) / g.x;
@@ -243,13 +275,6 @@ float ungrade(int plate, float u) {
   if (!uGraded[plate]) return u;
   vec2 g = uGrade[plate];
   return sign(u) * log(max(1.0 + abs(u) * g.x / g.y, 1e-4)) / g.x;
-}
-
-float framed(vec2 q, float sides) {
-  if (sides == 4.0) return max(abs(q.x), abs(q.y));
-  float sector = TAU / sides;
-  float angle = atan(q.x, -q.y) + sector / 2.0;
-  return length(q) * cos(angle - sector * floor(angle / sector) - sector / 2.0);
 }
 
 float rank(int plate, vec2 q) {
@@ -294,12 +319,6 @@ vec3 inkFor(int plate, float index, float height) {
 
 float weightAt(int plate, float height) {
   return clamp(uPress[plate].x + uPress[plate].z * height, 0.0, 1.0);
-}
-
-// Area under a train of pulses of width w, centered on whole numbers.
-float pulses(float x, float w) {
-  x += 0.5;
-  return floor(x) * w + clamp(fract(x) - 0.5 + w / 2.0, 0.0, w);
 }
 
 vec4 stripes(int plate, vec2 q, float height) {
@@ -397,9 +416,18 @@ vec4 cells(int plate, vec2 raw) {
   return vec4(inkFor(plate, turn, height), reach > 0.0 ? clamp(0.5 - gap / spread, 0.0, 1.0) : 0.0);
 }
 
-float speck(vec2 p, int plate) {
+vec4 inked(int plate, vec2 q, float height) {
+  vec4 ink = uPattern[plate] < 6 || (uPattern[plate] > 7 && uPattern[plate] < 12)
+    ? stripes(plate, q, height)
+    : cells(plate, q);
+  if (uPattern[plate] == 4 || uPattern[plate] == 14)
+    ink.a *= smoothstep(-0.5, 0.5, (length(q) * uPitch[plate] - uShape[plate].w) / uView.z);
+  return ink;
+}
+
+${CUT}float speck(vec2 p, int print) {
   ivec2 at = ivec2(floor(p / ${float(SPECK)}));
-  uint h = (uint(at.x) * 0x8da6b343u) ^ (uint(at.y) * 0xd8163841u) ^ (uint(plate + 1) * 0xcb1ab31fu);
+  uint h = (uint(at.x) * 0x8da6b343u) ^ (uint(at.y) * 0xd8163841u) ^ (uint(print + 1) * 0xcb1ab31fu);
   h = (h ^ (h >> 13)) * 0x5bd1e995u;
   h = (h ^ (h >> 15)) * 0x2c1b3c6du;
   return float((h ^ (h >> 16)) >> 8) / 16777216.0;
@@ -417,21 +445,12 @@ vec3 press(int blend, vec3 below, vec4 ink, vec3 cover) {
   return (ink.a * mixed + (1.0 - ink.a) * cover * below) / max(total, 1e-6);
 }
 
-vec4 inked(int plate, vec2 q, float height) {
-  vec4 ink = uPattern[plate] < 6 || (uPattern[plate] > 7 && uPattern[plate] < 12)
-    ? stripes(plate, q, height)
-    : cells(plate, q);
-  if (uPattern[plate] == 4 || uPattern[plate] == 14)
-    ink.a *= smoothstep(-0.5, 0.5, (length(q) * uPitch[plate] - uShape[plate].w) / uView.z);
-  return ink;
-}
-
 vec4 paint(vec2 p) {
   vec2 at = uMirrored ? reflected(p) : p;
   vec3 b = bend(at);
   vec3 sheet = uGround;
   vec3 cover = vec3(0.0);
-  for (int i = 0; i < uPlateCount; i++) {
+${CUT}  for (int i = 0; i < uPlateCount; i++) {
     vec2 d = at + uPress[i].y * b.xy - uPlace[i].xy;
     vec2 q = vec2(dot(d, uPlace[i].zw), d.y * uPlace[i].z - d.x * uPlace[i].w) / uPitch[i];
     float bare = uGrained && speck(p, i) < uFinish.z * ${float(BARE)} ? 0.0 : 1.0;
@@ -455,7 +474,7 @@ vec4 paint(vec2 p) {
       cover = more;
     }
   }
-  if (!uClear) return vec4(sheet, 1.0);
+${CUT}  if (!uClear) return vec4(sheet, 1.0);
   // A color printed in one channel only stands on the background in the others.
   float solid = max(cover.r, max(cover.g, cover.b));
   return vec4(sheet * cover + uGround * (solid - cover), solid);

@@ -185,10 +185,14 @@ export function useStudio({ playhead, live, onHold }: StudioOptions) {
 
   // Keep the address current, so reloading, bookmarking and sharing all bring the artwork back.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      window.history.replaceState(null, '', `#${addressOf(composition)}`);
-    }, 400);
-    return () => clearTimeout(timer);
+    const write = () => window.history.replaceState(null, '', `#${addressOf(composition)}`);
+    const timer = setTimeout(write, 400);
+    // Leaving or reloading right after a change must not lose it.
+    window.addEventListener('pagehide', write);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', write);
+    };
   }, [composition]);
 
   useEffect(() => {
