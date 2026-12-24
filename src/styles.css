@@ -19,6 +19,21 @@
   }
 }
 
+/* On laptops, tighter spacing keeps every control in view without scrolling. */
+@media (min-width: 960px) and (max-height: 999px) {
+  :root {
+    --target: 1.5rem;
+  }
+
+  .app[data-layout='side'] .section {
+    padding: 0.375rem 0;
+  }
+
+  .app[data-layout='side'] .footer {
+    padding-top: 0;
+  }
+}
+
 @media (pointer: coarse) {
   :root {
     --target: 2.75rem;

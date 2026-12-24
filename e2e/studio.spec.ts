@@ -417,6 +417,24 @@ for (const [width, height] of [
   });
 }
 
+test('on a laptop every control of every study is in view without scrolling', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  for (const { name } of STUDIES) {
+    await press(page, name);
+    for (const plate of await page
+      .getByRole('radiogroup', { name: 'Plate to edit' })
+      .getByRole('radio')
+      .all()) {
+      await plate.click();
+      const hidden = await page
+        .locator('.sections')
+        .evaluate((element) => element.scrollHeight - element.clientHeight);
+      expect(hidden, name).toBe(0);
+    }
+  }
+});
+
 test('shuffle draws new artwork, and its address brings it back', async ({ page }) => {
   await open(page);
   const original = await picture(page);
