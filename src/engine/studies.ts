@@ -782,8 +782,8 @@ export const STUDIES: Study[] = [
     },
     undefined,
     {
-      motion: motion(34, [
-        wave('form.y', -60, 390),
+      motion: motion(40, [
+        wave('form.y', -60, 340),
         wave('ground', '#ffd9a0', '#1b1036'),
         wave('a.ink.0', '#7a1f3d', '#4b3aa8'),
         wave('a.ink.1', '#e4572e', '#c23b6b'),

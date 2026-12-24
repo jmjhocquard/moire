@@ -90,5 +90,15 @@ test('every control can be reached and seen with the keyboard alone', async ({ p
     expect(reached).toContain(name);
   }
   expect(reached.at(-1)).toBe('Save');
+  // The library is one stop, with arrow keys between its artworks.
+  expect(reached).not.toContain('Watermark');
+  await page.getByRole('button', { name: 'Tidewater', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('button', { name: 'Watermark' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('button', { name: 'Parallax' })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(page.getByRole('button', { name: 'Last light' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Last light' })).toBeInViewport({ ratio: 1 });
   await settled(page);
 });

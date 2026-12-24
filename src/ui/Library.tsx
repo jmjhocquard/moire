@@ -1,6 +1,6 @@
 import { Popover } from '@base-ui/react/popover';
 import { BookmarkPlus, Ellipsis, Search, Trash2 } from 'lucide-react';
-import { type Ref, useMemo, useState } from 'react';
+import { type KeyboardEvent, type Ref, useMemo, useState } from 'react';
 import type { Composition } from '../engine/composition';
 import { CATEGORIES, type Category, categoryOf, STUDIES } from '../engine/studies';
 import { describeArtwork } from './copy';
@@ -64,6 +64,26 @@ function SavedMenu({ item, saved }: { item: Saved; saved: ReturnType<typeof useS
   );
 }
 
+/** With many artworks, a stop at each would make the Tab key useless, so arrow keys go between them. */
+function walk(event: KeyboardEvent<HTMLElement>) {
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('.study')];
+  const at = items.indexOf(event.target as HTMLElement);
+  if (at < 0) return;
+  const top = (item: HTMLElement | undefined) => Math.round(item?.getBoundingClientRect().top ?? 0);
+  const columns = items.filter((item) => top(item) === top(items[at])).length;
+  const next = {
+    ArrowLeft: at - 1,
+    ArrowRight: at + 1,
+    ArrowUp: at - columns,
+    ArrowDown: at + columns,
+    Home: 0,
+    End: items.length - 1,
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  items[Math.min(items.length - 1, Math.max(0, next))]?.focus();
+}
+
 /** Every study by kind, and the artworks kept in this browser. */
 export function Library({ studio, name, onMessage, ref }: LibraryProps) {
   const { composition, study } = studio;
@@ -91,6 +111,8 @@ export function Library({ studio, name, onMessage, ref }: LibraryProps) {
       (shelf === 'Saved' || shelf === 'All') && matches(wordsOf(item.name, 'saved', made)),
   );
   const nothing = studies.length + own.length === 0;
+  // Tab comes to the open study, or to the first artwork where that one is not listed.
+  const stop = studies.find((item) => item === study)?.id ?? own[0]?.item.id ?? studies[0]?.id;
 
   return (
     <nav className="library" aria-label="Library" ref={ref}>
@@ -131,10 +153,15 @@ export function Library({ studio, name, onMessage, ref }: LibraryProps) {
           Keep
         </button>
       </div>
-      <div className="shelf">
+      <div className="shelf" role="toolbar" aria-label="Artworks" onKeyDown={walk}>
         {own.map(({ item, composition: made }) => (
           <div key={item.id} className="kept">
-            <button type="button" className="study" onClick={() => studio.openArtwork(made)}>
+            <button
+              type="button"
+              className="study"
+              tabIndex={item.id === stop ? 0 : -1}
+              onClick={() => studio.openArtwork(made)}
+            >
               <Picture composition={made} width={88} height={66} zoom={1.5} />
               <span>{item.name}</span>
             </button>
@@ -146,6 +173,7 @@ export function Library({ studio, name, onMessage, ref }: LibraryProps) {
             type="button"
             key={item.id}
             className="study"
+            tabIndex={item.id === stop ? 0 : -1}
             aria-pressed={item === study}
             onClick={() => studio.openStudy(item)}
           >

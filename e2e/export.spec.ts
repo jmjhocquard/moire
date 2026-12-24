@@ -190,7 +190,10 @@ test('a PNG is not saved when the drawing context is lost halfway', async ({ pag
   await expect(page.getByRole('button', { name: /^Cancel, \d+%$/ })).toBeVisible();
   await page.evaluate(() => {
     const { contexts } = window as unknown as { contexts: WebGL2RenderingContext[] };
-    const tile = contexts.find(({ canvas }) => canvas.width === 500 && canvas.height === 500);
+    // The artwork is on the page. The canvas for the tiles is not.
+    const tile = contexts.findLast(
+      (context) => !(context.canvas as HTMLCanvasElement).isConnected && !context.isContextLost(),
+    );
     if (!tile) throw new Error('No tile');
     tile.getExtension('WEBGL_lose_context')?.loseContext();
   });

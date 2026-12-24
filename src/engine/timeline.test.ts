@@ -14,8 +14,11 @@ import {
   EMPTY,
   easeAt,
   evaluate,
+  keyAt,
   kindOf,
+  localTime,
   type Motion,
+  moveKey,
   newTrack,
   pathsOf,
   periodOf,
@@ -27,6 +30,8 @@ import {
   setKey,
   shapeAt,
   type Track,
+  toggleKeys,
+  touches,
   valueAt,
   write,
 } from './timeline';
@@ -379,6 +384,76 @@ describe('editing while something moves', () => {
     const next = absorb(made, (now) => chooseForm(now, 'ripple'), 0.25);
     expect(next.form.kind).toBe('ripple');
     expect(next.motion?.tracks[0]?.keys).toHaveLength(2);
+  });
+});
+
+describe('keys', () => {
+  const paths = ['form.x', 'form.y'];
+  const still = study('bathysphere');
+
+  it('are set for several settings at once, then taken away again', () => {
+    const { x, y } = still.form;
+    const keyed = toggleKeys(still, paths, 0.25);
+    expect(keyed.motion?.tracks).toMatchObject([
+      { path: 'form.x', keys: [{ at: 0.25, value: x }] },
+      { path: 'form.y', keys: [{ at: 0.25, value: y }] },
+    ]);
+    // With only one of them there, the other is added.
+    const half = {
+      ...keyed,
+      motion: motion({ tracks: [(keyed.motion as Motion).tracks[0] as Track] }),
+    };
+    expect(toggleKeys(half, paths, 0.25).motion?.tracks).toHaveLength(2);
+    expect(toggleKeys(keyed, paths, 0.25).motion?.tracks).toEqual([]);
+  });
+
+  it('hold the value on screen, not the one at rest', () => {
+    const keys = [
+      { at: 0, value: 0, ease: 'linear' as const },
+      { at: 1, value: 80, ease: 'linear' as const },
+    ];
+    const tracks = [track('form.amount', { keys })];
+    const moving = { ...still, motion: motion({ mode: 'pingpong', tracks }) };
+    const made = toggleKeys(moving, ['form.amount'], 0.5);
+    expect(made.motion?.tracks[0]?.keys[1]).toMatchObject({ at: 0.5, value: 40 });
+  });
+
+  it('turn a wave into keys', () => {
+    const wave = { shape: 'sine' as const, low: 10, high: 50, cycles: 1 };
+    const moving = {
+      ...still,
+      motion: motion({ tracks: [track('form.amount', { wave })] }),
+    };
+    const [made] = toggleKeys(moving, ['form.amount'], 0.5).motion?.tracks ?? [];
+    expect(made).toMatchObject({ wave: null, keys: [{ at: 0.5, value: 50 }] });
+  });
+
+  it('move past each other, but never onto each other or out of the cycle', () => {
+    const keys = [0.1, 0.5, 0.9].map((at) => ({ at, value: at * 10, ease: 'linear' as const }));
+    const start = track('form.amount', { keys });
+    const valuesOf = (made: Track) => made.keys.map(({ value }) => value);
+    expect(valuesOf(moveKey(start, 0.1, 0.7))).toEqual([5, 1, 9]);
+    expect(moveKey(start, 0.1, 0.5)).toBe(start);
+    expect(moveKey(start, 0.9, 1.4).keys.at(-1)?.at).toBe(1);
+    expect(moveKey(start, 0.1, -3).keys[0]?.at).toBe(0);
+  });
+
+  it('are found where a track that runs ahead shows them', () => {
+    const keys = [{ at: 0, value: 1, ease: 'linear' as const }];
+    const ahead = track('form.amount', { keys, offset: 0.25 });
+    expect(localTime(ahead, 0.75)).toBe(0);
+    expect(keyAt(ahead, 0.75)).toBe(ahead.keys[0]);
+    expect(keyAt(ahead, 0)).toBeUndefined();
+  });
+
+  it('are touched only by changes to what moves', () => {
+    const tracks = [track('form.amount', { keys: [{ at: 0, value: 40, ease: 'linear' }] })];
+    const moving = { ...still, motion: motion({ tracks }) };
+    const deeper = (now: Composition) => ({ ...now, form: { ...now.form, amount: 70 } });
+    const wider = (now: Composition) => ({ ...now, form: { ...now.form, size: 300 } });
+    expect(touches(moving, deeper, 0)).toBe(true);
+    expect(touches(moving, wider, 0)).toBe(false);
+    expect(touches(still, deeper, 0)).toBe(false);
   });
 });
 

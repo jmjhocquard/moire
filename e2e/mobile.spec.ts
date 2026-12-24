@@ -52,7 +52,7 @@ for (const [width, height] of [
         for (const element of document.querySelectorAll(
           'button, input, h2, .row, .choice:not(.pictures)',
         )) {
-          if (element.closest('.strip') || element.getBoundingClientRect().width === 0) continue;
+          if (element.closest('.shelf') || element.getBoundingClientRect().width === 0) continue;
           const { left, right } = element.getBoundingClientRect();
           if (left < -0.5 || right > window.innerWidth + 0.5)
             found.push(`off screen: ${element.outerHTML.slice(0, 120)}`);
