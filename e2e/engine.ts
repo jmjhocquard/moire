@@ -14,7 +14,8 @@ let source: Promise<string> | undefined;
 function bundle(): Promise<string> {
   source ??= build({
     configFile: false,
-    logLevel: 'warn',
+    // The worker that traces SVG is not used here, and its address would raise a warning.
+    logLevel: 'error',
     build: {
       write: false,
       lib: { entry: 'e2e/engine-entry.ts', formats: ['iife'], name: 'engine' },

@@ -83,6 +83,16 @@ function sweeps(composition: Composition, count: number): number[] {
  * pattern across the sheet in small steps of time, for one whole period.
  */
 export function flashRate(composition: Composition): number {
+  const known = rates.get(composition);
+  if (known !== undefined) return known;
+  const rate = measureFlashes(composition);
+  rates.set(composition, rate);
+  return rate;
+}
+
+const rates = new WeakMap<Composition, number>();
+
+function measureFlashes(composition: Composition): number {
   const { motion } = composition;
   if (!motion) return 0;
   const period = periodOf(motion);
@@ -120,6 +130,10 @@ function alike(first: Scene, second: Scene): boolean {
   return different <= side * side * 0.005;
 }
 
+/** The share of its speed at which a motion can play without flashing. */
+export const safePace = (composition: Composition) =>
+  Math.min(1, FLASH_LIMIT / Math.max(flashRate(composition), 1e-6));
+
 /** The setting that starts over with a jump when a loop closes, if there is one. */
 export function jumpsAt(composition: Composition): Track | null {
   const { motion } = composition;
@@ -152,6 +166,8 @@ export function framesOf(motion: Motion, fps: number): number {
 interface Preset {
   name: string;
   note: string;
+  /** The shortest length that suits it, in seconds. */
+  least?: number;
   /** `reach` is how far to move, up to 1, for artworks where the whole way would be too fast. */
   make(composition: Composition, reach: number): Track[];
 }
@@ -254,6 +270,7 @@ export const PRESETS: Preset[] = [
   {
     name: 'Recolor',
     note: 'Every ink turns slowly into the next.',
+    least: 12,
     make: (composition) =>
       printed(composition).flatMap((id) => {
         const { inks } = composition[id];
@@ -285,7 +302,9 @@ export function presetFor(preset: Preset, composition: Composition): Motion | nu
     // At its fastest over one second. Any longer length is slower in proportion.
     const fastest = Math.max(...sweeps({ ...composition, motion }, count)) * count;
     const beats = Math.max(...tracks.map((track) => beatsOf(track, 1, composition)));
-    const length = LENGTHS.find((seconds) => Math.max(fastest, beats) / seconds <= CALM);
+    const length = LENGTHS.find(
+      (seconds) => seconds >= (preset.least ?? 0) && Math.max(fastest, beats) / seconds <= CALM,
+    );
     if (length) return { ...motion, duration: length };
   }
   return null;

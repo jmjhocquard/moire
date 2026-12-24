@@ -631,3 +631,25 @@ export const STUDIES: Study[] = [
 ];
 
 export const FIRST = STUDIES[0] as Study;
+
+export const CATEGORIES = [
+  'Lines',
+  'Circles',
+  'Shapes',
+  'Organic',
+  'Mirrored',
+  'Print',
+  'Moving',
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+/** The shelf of the library that a study stands on, from what it is made of. */
+export function categoryOf({ composition }: Study): Category {
+  const { motion, finish, a, b } = composition;
+  if (motion) return 'Moving';
+  if (finish.mirror) return 'Mirrored';
+  if (finish.split || finish.grain || (b.on && b.blend === 'overprint')) return 'Print';
+  if (['contours', 'labyrinth', 'crystal', 'needles'].includes(a.pattern)) return 'Organic';
+  if (['dots', 'checks', 'cubes', 'tunnel'].includes(a.pattern)) return 'Shapes';
+  return ['lines', 'chevrons'].includes(a.pattern) ? 'Lines' : 'Circles';
+}

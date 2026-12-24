@@ -153,6 +153,32 @@ export const FINISH_FIELDS: Field<FinishKey>[] = [
   { key: 'grain', label: 'Grain', unit: '%' },
 ];
 
+/** A setting by its path in the timeline, for example "Plate B ink 2". */
+export function pathName(path: string, composition: Composition): string {
+  if (path === 'moment') return 'Movement';
+  if (path === 'ground') return 'Background';
+  const [group = '', key = '', index] = path.split('.');
+  const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+  if (group === 'form') {
+    return `Form ${lower(formField(composition.form.kind, key as FormKey).label)}`;
+  }
+  if (group === 'finish') return FINISH_FIELDS.find((field) => field.key === key)?.label ?? key;
+  const plate = `Plate ${group.toUpperCase()}`;
+  if (key === 'ink') return `${plate} ink ${Number(index) + 1}`;
+  const { pattern } = composition[group as PlateId];
+  return `${plate} ${lower(plateField(group as PlateId, pattern, key as PlateKey).label)}`;
+}
+
+export function pathUnit(path: string, composition: Composition): string {
+  const [group = '', key = ''] = path.split('.');
+  if (group === 'form') return formField(composition.form.kind, key as FormKey).unit ?? '';
+  if (group === 'finish') return '%';
+  if (!key) return '';
+  return (
+    plateField(group as PlateId, composition[group as PlateId].pattern, key as PlateKey).unit ?? ''
+  );
+}
+
 export const titleOf = (study: Study | null, { seed }: Composition) =>
   study ? study.name : `No. ${seed}`;
 

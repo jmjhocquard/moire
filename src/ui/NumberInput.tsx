@@ -15,7 +15,10 @@ export function NumberInput({ label, onCommit, ...range }: NumberInputProps) {
     <NumberField.Root
       {...range}
       largeStep={range.step * 10}
-      format={{ maximumFractionDigits: range.step < 1 ? 1 : 0, useGrouping: false }}
+      format={{
+        maximumFractionDigits: range.step < 0.1 ? 2 : range.step < 1 ? 1 : 0,
+        useGrouping: false,
+      }}
       onValueChange={(value, details) => {
         if (value !== null && details.reason !== 'input-change') onCommit(value);
       }}

@@ -1,0 +1,166 @@
+import { Popover } from '@base-ui/react/popover';
+import { BookmarkPlus, Ellipsis, Search, Trash2 } from 'lucide-react';
+import { type Ref, useMemo, useState } from 'react';
+import type { Composition } from '../engine/composition';
+import { CATEGORIES, type Category, categoryOf, STUDIES } from '../engine/studies';
+import { describeArtwork } from './copy';
+import { Picture } from './Picture';
+import { compositionOf, type Saved, useSaved } from './saved';
+import type { Studio } from './useStudio';
+
+type Shelf = 'All' | Category | 'Saved';
+
+interface LibraryProps {
+  studio: Studio;
+  /** The name to suggest for an artwork that is kept. */
+  name: string;
+  onMessage(text: string): void;
+  ref?: Ref<HTMLElement>;
+}
+
+const wordsOf = (name: string, note: string, composition: Composition) =>
+  `${name} ${note} ${describeArtwork(composition)}`.toLowerCase();
+
+/** Rename or delete an artwork that was kept. */
+function SavedMenu({ item, saved }: { item: Saved; saved: ReturnType<typeof useSaved> }) {
+  const [name, setName] = useState(item.name);
+  const commit = () => {
+    const next = name.trim();
+    if (next && next !== item.name) saved.rename(item.id, next);
+    else setName(item.name);
+  };
+  return (
+    <Popover.Root>
+      <Popover.Trigger className="more" aria-label={`Rename or delete ${item.name}`}>
+        <Ellipsis aria-hidden="true" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner className="positioner" align="end" sideOffset={6} collisionPadding={8}>
+          <Popover.Popup className="popup ink-popup">
+            <Popover.Title className="popup-title">Saved artwork</Popover.Title>
+            <div className="ink-fields">
+              <input
+                className="hex"
+                aria-label="Name"
+                maxLength={40}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                onBlur={commit}
+                onKeyDown={(event) => event.key === 'Enter' && commit()}
+              />
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`Delete ${item.name}`}
+                onClick={() => saved.remove(item.id)}
+              >
+                <Trash2 aria-hidden="true" />
+              </button>
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** Every study by kind, and the artworks kept in this browser. */
+export function Library({ studio, name, onMessage, ref }: LibraryProps) {
+  const { composition, study } = studio;
+  const saved = useSaved();
+  const [shelf, setShelf] = useState<Shelf>('All');
+  const [text, setText] = useState('');
+  const kept = useMemo(
+    () =>
+      saved.list.flatMap((item) => {
+        const made = compositionOf(item);
+        return made ? [{ item, composition: made }] : [];
+      }),
+    [saved.list],
+  );
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (all: string) => words.every((word) => all.includes(word));
+  const studies = STUDIES.filter(
+    (item) =>
+      shelf !== 'Saved' &&
+      (shelf === 'All' || categoryOf(item) === shelf) &&
+      matches(wordsOf(item.name, item.note, item.composition)),
+  );
+  const own = kept.filter(
+    ({ item, composition: made }) =>
+      (shelf === 'Saved' || shelf === 'All') && matches(wordsOf(item.name, 'saved', made)),
+  );
+  const nothing = studies.length + own.length === 0;
+
+  return (
+    <nav className="library" aria-label="Library" ref={ref}>
+      <div className="library-tools">
+        <label className="search">
+          <Search aria-hidden="true" />
+          <input
+            type="search"
+            aria-label="Search the library"
+            placeholder="Search"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </label>
+        <select
+          aria-label="Kind of artwork"
+          value={shelf}
+          onChange={(event) => setShelf(event.target.value as Shelf)}
+        >
+          {(['All', ...CATEGORIES, 'Saved'] as Shelf[]).map((value) => (
+            <option key={value}>{value}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="tool"
+          onClick={() => {
+            const done = saved.add(name, composition);
+            if (done) setText('');
+            onMessage(
+              done
+                ? `Kept ${name} in this browser, under Saved.`
+                : 'This browser does not let the page store anything. Copy the link instead.',
+            );
+          }}
+        >
+          <BookmarkPlus aria-hidden="true" />
+          Keep
+        </button>
+      </div>
+      <div className="shelf">
+        {own.map(({ item, composition: made }) => (
+          <div key={item.id} className="kept">
+            <button type="button" className="study" onClick={() => studio.openArtwork(made)}>
+              <Picture composition={made} width={88} height={66} zoom={1.5} />
+              <span>{item.name}</span>
+            </button>
+            <SavedMenu key={item.name} item={item} saved={saved} />
+          </div>
+        ))}
+        {studies.map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            className="study"
+            aria-pressed={item === study}
+            onClick={() => studio.openStudy(item)}
+          >
+            <Picture composition={item.composition} width={88} height={66} zoom={1.5} />
+            <span>{item.name}</span>
+          </button>
+        ))}
+        {nothing && (
+          <p className="hint">
+            {shelf === 'Saved' && !text
+              ? 'Nothing kept yet. Keep stores this artwork in this browser only.'
+              : 'Nothing fits. Try fewer letters or another kind.'}
+          </p>
+        )}
+      </div>
+    </nav>
+  );
+}

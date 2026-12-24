@@ -50,11 +50,16 @@ const PICTURE_SAMPLES = 4;
 
 /**
  * Returns null when the browser has no WebGL 2. With `specialize`, each kind of scene gets its own
- * faster shader. Without it, one shader draws everything, which suits many small pictures.
+ * faster shader. Without it, one shader draws everything, which suits many small pictures. `clear`
+ * leaves the background transparent.
  */
-export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Renderer | null {
+export function createRenderer(
+  canvas: HTMLCanvasElement,
+  specialize = true,
+  clear = false,
+): Renderer | null {
   const context = canvas.getContext('webgl2', {
-    alpha: false,
+    alpha: clear,
     antialias: false,
     depth: false,
     // Keeps the picture readable after it is shown, for cross-fades and tests.
@@ -131,6 +136,7 @@ export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Re
       uMirrored: `${scene.mirror > 0}`,
       uSplits: `${scene.split > 0}`,
       uGrained: `${scene.grain > 0}`,
+      uClear: `${clear}`,
     };
     const key = `${samples} ${Object.values(choices).join(' ')}`;
     return programs.get(key) ?? compile(key, fragment(samples, choices));
@@ -172,6 +178,7 @@ export function createRenderer(canvas: HTMLCanvasElement, specialize = true): Re
       gl.uniform1i(at('uMirrored'), Number(scene.mirror > 0));
       gl.uniform1i(at('uSplits'), Number(scene.split > 0));
       gl.uniform1i(at('uGrained'), Number(scene.grain > 0));
+      gl.uniform1i(at('uClear'), Number(clear));
       gl.uniform3f(at('uFinish'), scene.mirror, scene.split, scene.grain);
       gl.uniform1i(at('uPlateCount'), plates.length);
       if (plates.length) {

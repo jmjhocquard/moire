@@ -1,5 +1,9 @@
+export * as gifenc from 'gifenc';
+export * as media from 'mediabunny';
 export * from '../src/engine/composition';
 export * from '../src/engine/controls';
+export { createPainter } from '../src/engine/export';
+export * from '../src/engine/film';
 export * from '../src/engine/motion';
 export { normalize } from '../src/engine/normalize';
 export { paint } from '../src/engine/paint';

@@ -21,6 +21,7 @@ const CHOICES = [
   'uMirrored',
   'uSplits',
   'uGrained',
+  'uClear',
 ] as const;
 export type Choices = Record<(typeof CHOICES)[number], string>;
 
@@ -81,6 +82,8 @@ uniform int uInkCount[${MAX_PLATES}];
 uniform vec3 uInks[${RAMP_STEPS * MAX_PLATES}];
 uniform bool uMirrored;
 uniform bool uSplits;
+// Leave the background out.
+uniform bool uClear;
 uniform bool uGrained;
 // Mirrors, repeats between the red and the blue print, and grain.
 uniform vec3 uFinish;
@@ -402,12 +405,16 @@ float speck(vec2 p, int plate) {
   return float((h ^ (h >> 16)) >> 8) / 16777216.0;
 }
 
-vec3 press(int blend, vec3 below, vec4 ink) {
+// Where nothing is printed below, there is nothing to blend with and the ink prints as it is.
+vec3 press(int blend, vec3 below, vec4 ink, vec3 cover) {
   vec3 above = blend == 0 ? ink.rgb
     : blend == 1 ? below * ink.rgb
     : blend == 2 ? 1.0 - (1.0 - below) * (1.0 - ink.rgb)
     : abs(below - ink.rgb);
-  return mix(below, above, ink.a);
+  if (!uClear) return mix(below, above, ink.a);
+  vec3 total = ink.a + cover * (1.0 - ink.a);
+  vec3 mixed = mix(ink.rgb, above, cover);
+  return (ink.a * mixed + (1.0 - ink.a) * cover * below) / max(total, 1e-6);
 }
 
 vec4 inked(int plate, vec2 q, float height) {
@@ -419,39 +426,49 @@ vec4 inked(int plate, vec2 q, float height) {
   return ink;
 }
 
-vec3 paint(vec2 p) {
+vec4 paint(vec2 p) {
   vec2 at = uMirrored ? reflected(p) : p;
   vec3 b = bend(at);
   vec3 sheet = uGround;
+  vec3 cover = vec3(0.0);
   for (int i = 0; i < uPlateCount; i++) {
     vec2 d = at + uPress[i].y * b.xy - uPlace[i].xy;
     vec2 q = vec2(dot(d, uPlace[i].zw), d.y * uPlace[i].z - d.x * uPlace[i].w) / uPitch[i];
     float bare = uGrained && speck(p, i) < uFinish.z * ${float(BARE)} ? 0.0 : 1.0;
     if (!uSplits) {
       vec4 ink = inked(i, q, b.z);
-      sheet = press(uBlend[i], sheet, vec4(ink.rgb, ink.a * bare));
+      ink.a *= bare;
+      sheet = press(uBlend[i], sheet, ink, cover);
+      cover = ink.a + cover * (1.0 - ink.a);
     } else {
       vec3 above = sheet;
+      vec3 more = cover;
       for (int k = 0; k < 3; k++) {
         slip = float(k - 1) * uFinish.y / 2.0;
         vec4 ink = inked(i, q, b.z);
-        above[k] = press(uBlend[i], sheet, vec4(ink.rgb, ink.a * bare))[k];
+        ink.a *= bare;
+        above[k] = press(uBlend[i], sheet, ink, cover)[k];
+        more[k] = ink.a + cover[k] * (1.0 - ink.a);
       }
       slip = 0.0;
       sheet = above;
+      cover = more;
     }
   }
-  return sheet;
+  if (!uClear) return vec4(sheet, 1.0);
+  // A color printed in one channel only stands on the background in the others.
+  float solid = max(cover.r, max(cover.g, cover.b));
+  return vec4(sheet * cover + uGround * (solid - cover), solid);
 }
 
 void main() {
   vec2 pixel = vec2(gl_FragCoord.x, uView.w - gl_FragCoord.y) + uTile;
-  vec3 sum = vec3(0.0);
+  vec4 sum = vec4(0.0);
   float n = float(uSamples);
   // Average finished prints. Averaging each plate first would wipe out the interference.
   for (int i = 0; i < uSamples * uSamples; i++) {
     vec2 offset = (vec2(i % uSamples, i / uSamples) + 0.5) / n - 0.5;
     sum += paint(uView.xy + (pixel + offset) * uView.z);
   }
-  color = vec4(sum / (n * n), 1.0);
+  color = sum / (n * n);
 }`;

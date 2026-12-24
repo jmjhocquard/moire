@@ -239,6 +239,10 @@ export const applies = (track: Track, composition: Composition) =>
   (track.wave !== null || track.keys.length > 0) &&
   kindOf(track.path, composition) !== null;
 
+/** Whether anything moves along the timeline. */
+export const isAnimated = (composition: Composition) =>
+  composition.motion?.tracks.some((track) => applies(track, composition)) ?? false;
+
 /** The composition at a position from 0 to 1. This is the only way that anything moves. */
 export function evaluate(composition: Composition, position: number): Composition {
   const { motion } = composition;
@@ -280,6 +284,8 @@ export const secondsAt = (motion: Motion, position: number) =>
 
 /** Two keys closer than this are one. */
 const TOUCHING = 0.0005;
+/** The playhead stands on a key when it is this close. */
+const NEAR = 0.004;
 
 export const sortKeys = (keys: Key[]) => [...keys].sort((a, b) => a.at - b.at);
 
@@ -359,8 +365,9 @@ export function absorb(
         : PLATE_IDS.some((id) => id === group && changed[id].pattern !== base[id].pattern);
     if (isNew) return track;
     if (!track.wave) {
-      const at = track.offset === 0 ? position : (position + track.offset) % 1;
-      return setKey(track, Number(at.toFixed(4)), now);
+      // Change the key the playhead stands on, even if not to the last digit.
+      const at = keyAt(track, position)?.at ?? localTime(track, Number(position.toFixed(4)));
+      return setKey(track, at, now);
     }
     if (typeof now === 'string') {
       const nearHigh =
@@ -370,6 +377,74 @@ export function absorb(
     return { ...track, wave: shiftWave(track.wave, now - Number(was), kindOf(path, matched)) };
   });
   return { ...made, motion: { ...motion, tracks } };
+}
+
+/** Whether a change touches a setting that moves, and so has to be written at a fixed position. */
+export function touches(
+  base: Composition,
+  change: (shown: Composition) => Composition,
+  position: number,
+): boolean {
+  if (!isAnimated(base)) return false;
+  const shown = evaluate(base, position);
+  const changed = change(shown);
+  return (base.motion as Motion).tracks.some(
+    ({ path }) => kindOf(path, base) !== null && read(shown, path) !== read(changed, path),
+  );
+}
+
+export const trackOf = ({ motion }: Composition, path: Path) =>
+  motion?.tracks.find((track) => track.path === path);
+
+/** A position in the cycle, in the time of a track that runs ahead. */
+export const localTime = ({ offset }: Track, position: number) =>
+  offset === 0 ? position : Number(((position + offset) % 1).toFixed(4));
+
+export const keyAt = (track: Track | undefined, position: number) =>
+  track?.keys.find((key) => Math.abs(key.at - localTime(track, position)) < NEAR);
+
+export const withMotion = (composition: Composition, change: (motion: Motion) => Motion) => ({
+  ...composition,
+  motion: change(composition.motion ?? EMPTY),
+});
+
+export const withTrack = (motion: Motion, path: Path, change: (track: Track) => Track): Motion => ({
+  ...motion,
+  tracks: motion.tracks.map((track) => (track.path === path ? change(track) : track)),
+});
+
+/** Set a key for each path at the playhead, or take them away if they are all there. */
+export function toggleKeys(composition: Composition, paths: Path[], position: number): Composition {
+  const shown = evaluate(composition, position);
+  const present = paths.every((path) => keyAt(trackOf(composition, path), position));
+  return withMotion(composition, (motion) => {
+    let tracks = motion.tracks;
+    for (const path of paths) {
+      const track = tracks.find((item) => item.path === path) ?? newTrack(path);
+      const near = keyAt(track, position);
+      const next = present
+        ? { ...track, keys: track.keys.filter((key) => key !== near) }
+        : setKey(
+            { ...track, wave: null },
+            near?.at ?? localTime(track, position),
+            read(shown, path),
+          );
+      tracks = tracks.some((item) => item.path === path)
+        ? tracks.map((item) => (item.path === path ? next : item))
+        : [...tracks, next].slice(0, MAX_TRACKS);
+    }
+    return { ...motion, tracks: tracks.filter(({ keys, wave }) => keys.length > 0 || wave) };
+  });
+}
+
+/** Move a key in time. Keys may pass each other, but never share a place. */
+export function moveKey(track: Track, from: number, to: number): Track {
+  const at = Number(clamp(to, 0, 1).toFixed(4));
+  if (track.keys.some((key) => key.at !== from && Math.abs(key.at - at) < TOUCHING)) return track;
+  return {
+    ...track,
+    keys: sortKeys(track.keys.map((key) => (key.at === from ? { ...key, at } : key))),
+  };
 }
 
 export const EMPTY: Motion = {

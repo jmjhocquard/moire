@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type PointerEvent, useRef } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef } from 'react';
 import { type Range, snap } from '../engine/composition';
 import { NumberInput } from './NumberInput';
 import { travelOf, valueAt } from './scale';
@@ -14,6 +15,10 @@ interface RowProps {
   origin: number;
   range: Range;
   onChange(value: number): void;
+  /** Puts the original value back. Without it there is nothing to go back to. */
+  onReset?: (() => void) | undefined;
+  /** A button for the timeline. */
+  mark?: ReactNode;
 }
 
 /**
@@ -21,12 +26,15 @@ interface RowProps {
  * keyboard and assistive technology in real units, while the pointer follows the drawn scale, which
  * may give small values more room.
  */
-export function Row({ label, subject, unit = '', value, origin, range, onChange }: RowProps) {
+export function Row(props: RowProps) {
+  const { label, subject, unit = '', value, origin, range, onChange, onReset, mark } = props;
   const track = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const { min, max, step } = range;
   const name = `${subject} ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
   const travel = travelOf(value, range);
+  // Between two keys a value may lie between two steps.
+  const rounded = snap(value, range);
   // Fill from the point of rest: zero if the scale passes through it, 100% for a ratio.
   const rest = min < 0 ? 0 : min === 50 && max === 200 ? 100 : min;
   const from = travelOf(rest, range);
@@ -62,10 +70,23 @@ export function Row({ label, subject, unit = '', value, origin, range, onChange 
   }
 
   return (
-    <div className="row">
-      <span className="row-label" aria-hidden="true">
-        {label}
-      </span>
+    <div className="row" data-marked={mark ? true : undefined}>
+      {onReset ? (
+        <button
+          type="button"
+          className="row-label reset"
+          aria-label={`Put ${name} back to ${origin}${unit}`}
+          title={`Back to ${origin}${unit}`}
+          onClick={onReset}
+        >
+          {label}
+          <RotateCcw aria-hidden="true" />
+        </button>
+      ) : (
+        <span className="row-label" aria-hidden="true">
+          {label}
+        </span>
+      )}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the range input inside is the control. */}
       <div
         className="slider"
@@ -79,7 +100,7 @@ export function Row({ label, subject, unit = '', value, origin, range, onChange 
           ref={input}
           type="range"
           aria-label={name}
-          aria-valuetext={`${value}${unit}`}
+          aria-valuetext={`${rounded}${unit}`}
           min={min}
           max={max}
           step={step}
@@ -104,11 +125,12 @@ export function Row({ label, subject, unit = '', value, origin, range, onChange 
       <span className="reading" data-unit={unit}>
         <NumberInput
           label={`${name} value`}
-          value={value}
+          value={rounded}
           {...{ min, max, step }}
           onCommit={onChange}
         />
       </span>
+      {mark}
     </div>
   );
 }

@@ -1,70 +1,138 @@
-import { FileCode2, ImageDown, Link2, X } from 'lucide-react';
-import { useState } from 'react';
-import type { Composition } from '../engine/composition';
+import { Clapperboard, FileCode2, ImageDown, Link2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { PNG_SIZES, type PngSize, pixelsFor } from '../engine/export';
+import {
+  canFilm,
+  FILM_FORMATS,
+  FILM_LIMITS,
+  type FilmFormat,
+  type FilmQuality,
+  type FilmRequest,
+  filmFrames,
+  filmSize,
+} from '../engine/film';
+import { FLASH_LIMIT, flashRate, PRESETS, presetFor } from '../engine/motion';
+import { isAnimated } from '../engine/timeline';
 import { Choice } from './Choice';
+import { NumberInput } from './NumberInput';
 import { Picture } from './Picture';
+import { useShown } from './playhead';
+import type { Studio } from './useStudio';
 
 const SHAPES = [
   { value: 'screen', label: 'As shown', ratio: 0 },
   { value: 'square', label: 'Square', ratio: 1 },
   { value: 'portrait', label: '4:5', ratio: 4 / 5 },
+  { value: 'tall', label: '9:16', ratio: 9 / 16 },
   { value: 'wide', label: '16:9', ratio: 16 / 9 },
 ] as const;
 type Shape = (typeof SHAPES)[number]['value'];
 
-const SIZE_OPTIONS = PNG_SIZES.map((size) => ({ value: `${size}`, label: `${size}` }));
+const FORMAT_NAMES: Record<FilmFormat, string> = {
+  mp4: 'MP4',
+  webm: 'WebM',
+  gif: 'GIF',
+  png: 'PNG frames',
+};
+const FORMAT_NOTES: Record<FilmFormat, string> = {
+  mp4: 'H.264 video. It plays almost everywhere.',
+  webm: 'VP9 video. It can leave the background out.',
+  gif: 'Plays on its own anywhere, with 256 colors at most.',
+  png: 'Every frame without loss, numbered, in one ZIP file for video editors.',
+};
+const QUALITIES: { value: FilmQuality; label: string }[] = [
+  { value: 'medium', label: 'Smaller' },
+  { value: 'high', label: 'Good' },
+  { value: 'very-high', label: 'Best' },
+];
+const GROUNDS = [
+  { value: 'filled', label: 'Filled' },
+  { value: 'clear', label: 'Transparent' },
+] as const;
+
+const numbers = (values: readonly number[]) =>
+  values.map((value) => ({ value: `${value}`, label: `${value}` }));
 const PREVIEW = 104;
 
 export interface SaveActions {
-  /** Share of the PNG that is drawn, or null when nothing is being saved. */
+  /** Share of the file that is made, or null when nothing is being saved. */
   progress: number | null;
   /** Whether an SVG is being made. */
   tracing: boolean;
   /** Width divided by height of the artwork on screen. */
   screenRatio(): number;
-  savePng(size: PngSize, ratio: number): void;
+  savePng(size: PngSize, ratio: number, clear: boolean): void;
   saveSvg(ratio: number): void;
+  saveFilm(request: Omit<FilmRequest, 'composition'>): void;
   copyLink(): void;
   cancel(): void;
 }
 
-export function SavePanel({ composition, save }: { composition: Composition; save: SaveActions }) {
-  const [shape, setShape] = useState<Shape>('screen');
-  const [size, setSize] = useState<PngSize>(3000);
+/** Choices outlast the panel, which closes after each file. */
+const kept = new Map<string, unknown>();
+function useKept<T>(name: string, start: T): [T, (value: T) => void] {
+  const [value, setValue] = useState((kept.get(name) as T | undefined) ?? start);
+  return [
+    value,
+    (next) => {
+      kept.set(name, next);
+      setValue(next);
+    },
+  ];
+}
+
+const CANNOT_CLEAR = !document.createElement('canvas').getContext('webgl2');
+
+interface PanelProps {
+  studio: Studio;
+  save: SaveActions;
+}
+
+function CancelButton({ save }: { save: SaveActions }) {
+  return (
+    <button type="button" className="button" onClick={save.cancel}>
+      <X aria-hidden="true" />
+      Cancel, {Math.round((save.progress ?? 0) * 100)}%
+    </button>
+  );
+}
+
+function StillPanel({ studio, save }: PanelProps) {
+  const composition = useShown(studio);
+  const [shape, setShape] = useKept<Shape>('shape', 'screen');
+  const [size, setSize] = useKept<PngSize>('size', 3000);
+  const [ground, setGround] = useKept<'filled' | 'clear'>('ground', 'filled');
   const ratio = SHAPES.find(({ value }) => value === shape)?.ratio || save.screenRatio();
-  const preview = pixelsFor(PREVIEW, ratio);
   const pixels = pixelsFor(size, ratio);
   const busy = save.progress !== null;
   return (
-    <div className="save">
+    <>
       <div className="save-preview" style={{ height: PREVIEW }}>
-        <Picture key={ratio} composition={composition} {...preview} />
+        <Picture key={ratio} composition={composition} {...pixelsFor(PREVIEW, ratio)} />
         <p>
           {pixels.width} × {pixels.height}
           <span>pixels as PNG</span>
         </p>
       </div>
-      <Choice
-        label="Shape"
-        value={shape}
-        options={SHAPES}
-        onChange={(next: Shape) => setShape(next)}
-      />
+      <Choice label="Shape" value={shape} options={SHAPES} onChange={setShape} />
       <Choice
         label="Longest side, in pixels"
         value={`${size}`}
-        options={SIZE_OPTIONS}
+        options={numbers(PNG_SIZES)}
         onChange={(next: string) => setSize(Number(next) as PngSize)}
       />
+      {!CANNOT_CLEAR && (
+        <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
+      )}
       <div className="save-actions">
         {busy ? (
-          <button type="button" className="button" onClick={save.cancel}>
-            <X aria-hidden="true" />
-            Cancel, {Math.round((save.progress ?? 0) * 100)}%
-          </button>
+          <CancelButton save={save} />
         ) : (
-          <button type="button" className="button solid" onClick={() => save.savePng(size, ratio)}>
+          <button
+            type="button"
+            className="button solid"
+            onClick={() => save.savePng(size, ratio, ground === 'clear')}
+          >
             <ImageDown aria-hidden="true" />
             Save PNG
           </button>
@@ -84,6 +152,185 @@ export function SavePanel({ composition, save }: { composition: Composition; sav
           Copy link
         </button>
       </div>
+      {(ground === 'clear' || composition.finish.grain > 0) && (
+        <p className="hint">
+          {ground === 'clear' && 'An SVG keeps its background. '}
+          {composition.finish.grain > 0 && 'An SVG leaves the grain out.'}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Whether this browser can make the video, or null until it is known. */
+function useSupport(format: FilmFormat, width: number, height: number, fps: number) {
+  const [known, setKnown] = useState<{ key: string; works: boolean } | null>(null);
+  const key = [format, width, height, fps].join();
+  useEffect(() => {
+    if (format !== 'mp4' && format !== 'webm') return;
+    let current = true;
+    canFilm(format, { width, height, fps, quality: 'high' })
+      .catch(() => false)
+      .then((works) => current && setKnown({ key, works }));
+    return () => {
+      current = false;
+    };
+  }, [format, width, height, fps, key]);
+  if (format === 'gif' || format === 'png') return true;
+  return known?.key === key ? known.works : null;
+}
+
+function FilmPanel({ studio, save }: PanelProps) {
+  const { composition } = studio;
+  const [format, setFormat] = useKept<FilmFormat>('format', 'mp4');
+  const [shape, setShape] = useKept<Shape>('film shape', 'square');
+  const [sizes, setSizes] = useKept<Record<FilmFormat, number>>('film sizes', {
+    mp4: 1080,
+    webm: 1080,
+    gif: 480,
+    png: 1000,
+  });
+  const [rates, setRates] = useKept<Record<FilmFormat, number>>('rates', {
+    mp4: 30,
+    webm: 30,
+    gif: 25,
+    png: 30,
+  });
+  const [repeats, setRepeats] = useKept('repeats', { video: 1, gif: 0 });
+  const [quality, setQuality] = useKept<FilmQuality>('quality', 'high');
+  const [ground, setGround] = useKept<'filled' | 'clear'>('film ground', 'filled');
+
+  const limits = FILM_LIMITS[format];
+  const [fps, size] = [rates[format], sizes[format]];
+  const isVideo = format === 'mp4' || format === 'webm';
+  const ratio = SHAPES.find(({ value }) => value === shape)?.ratio || save.screenRatio();
+  const { width, height } = filmSize(size, ratio);
+  const works = useSupport(format, width, height, fps);
+  const times = format === 'gif' ? repeats.gif : isVideo ? repeats.video : 1;
+  const { all, once } = filmFrames(composition, format, fps, times);
+  const tooLong = all > limits.frames;
+  const clear = limits.clear && !CANNOT_CLEAR && ground === 'clear';
+  const flashes = flashRate(composition) > FLASH_LIMIT;
+
+  if (!isAnimated(composition)) {
+    const start = () => {
+      for (const preset of PRESETS) {
+        const motion = presetFor(preset, composition);
+        if (motion) return studio.editWhole('preset', (now) => ({ ...now, motion }));
+      }
+    };
+    return (
+      <div className="film-empty">
+        <p>This artwork stands still. Give it a motion first, on the timeline or with one press.</p>
+        <button type="button" className="button" onClick={start}>
+          Let it drift
+        </button>
+      </div>
+    );
+  }
+  return (
+    <>
+      <Choice
+        label="Format"
+        value={format}
+        options={FILM_FORMATS.map((value) => ({ value, label: FORMAT_NAMES[value] }))}
+        onChange={setFormat}
+      />
+      <p className="hint">{FORMAT_NOTES[format]}</p>
+      <Choice label="Shape" value={shape} options={SHAPES} onChange={setShape} />
+      <Choice
+        label="Longest side, in pixels"
+        value={`${size}`}
+        options={numbers(limits.sizes)}
+        onChange={(next: string) => setSizes({ ...sizes, [format]: Number(next) })}
+      />
+      <div className="setting">
+        <span aria-hidden="true">Frames a second</span>
+        <Choice
+          label="Frames a second"
+          value={`${fps}`}
+          options={numbers(limits.rates)}
+          onChange={(next: string) => setRates({ ...rates, [format]: Number(next) })}
+        />
+      </div>
+      {format !== 'png' && (
+        <div className="setting">
+          <span aria-hidden="true">
+            {format === 'gif' ? 'Runs, 0 for endless' : 'Runs in the file'}
+          </span>
+          <span className="reading">
+            <NumberInput
+              label={format === 'gif' ? 'Runs, 0 for endless' : 'Runs in the file'}
+              value={times}
+              min={format === 'gif' ? 0 : 1}
+              max={50}
+              step={1}
+              onCommit={(next) =>
+                setRepeats({ ...repeats, [format === 'gif' ? 'gif' : 'video']: next })
+              }
+            />
+          </span>
+        </div>
+      )}
+      {isVideo && (
+        <Choice label="Quality" value={quality} options={QUALITIES} onChange={setQuality} />
+      )}
+      {limits.clear && !CANNOT_CLEAR && (
+        <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
+      )}
+      <p className="film-sum">
+        {width} × {height}, {(once / fps).toFixed(1)} s{all > once && ` × ${all / once}`}, {all}{' '}
+        frames
+      </p>
+      {tooLong && (
+        <p className="hint">
+          This format takes up to {limits.frames} frames. Use fewer a second, or a shorter motion.
+        </p>
+      )}
+      {works === false && (
+        <p className="hint">
+          This browser cannot make {FORMAT_NAMES[format]} at this size. Try a smaller one, or
+          another format.
+        </p>
+      )}
+      {flashes && (
+        <p className="hint">
+          At full speed this flashes more than three times a second, which can harm people with
+          photosensitive epilepsy. The file plays at full speed.
+        </p>
+      )}
+      <div className="save-actions">
+        {save.progress !== null ? (
+          <CancelButton save={save} />
+        ) : (
+          <button
+            type="button"
+            className="button solid"
+            disabled={tooLong || !works}
+            onClick={() =>
+              save.saveFilm({ format, width, height, fps, repeats: times, quality, clear })
+            }
+          >
+            <Clapperboard aria-hidden="true" />
+            Save {FORMAT_NAMES[format]}
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+const KINDS = [
+  { value: 'still', label: 'Picture' },
+  { value: 'film', label: 'Animation' },
+] as const;
+
+export function SavePanel(props: PanelProps) {
+  const [kind, setKind] = useKept<'still' | 'film'>('kind', 'still');
+  return (
+    <div className="save">
+      <Choice label="What to save" value={kind} options={KINDS} onChange={setKind} />
+      {kind === 'still' ? <StillPanel {...props} /> : <FilmPanel {...props} />}
     </div>
   );
 }

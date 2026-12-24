@@ -1,8 +1,10 @@
 import type { Composition } from '../engine/composition';
 import { drawSvg, traceSvg } from '../engine/export';
-import { paceOf, unfoldFrom } from '../engine/motion';
+import { paceOf, safePace, unfoldFrom } from '../engine/motion';
 import { centered, createRenderer, type Renderer } from '../engine/renderer';
 import { buildScene } from '../engine/resolve';
+import { evaluate, isAnimated, type Motion, positionAt, secondsAt } from '../engine/timeline';
+import type { Playhead } from './playhead';
 
 const UNFOLD_MS = 900;
 const FADE_MS = 320;
@@ -20,19 +22,23 @@ const SHRINK = 0.6;
 export interface Stage {
   /** `jump` marks a new picture, which fades in and unfolds. */
   show(composition: Composition, jump: boolean): void;
-  play(on: boolean): void;
+  /** `full` plays a motion at its own speed even if it flashes. */
+  play(on: boolean, full?: boolean): void;
   resize(): void;
-  /** The moment on screen while playing, otherwise null. */
+  /** The moment on screen while the form moves by itself, otherwise null. */
   live(): number | null;
   dispose(): void;
 }
 
 interface StageOptions {
+  playhead: Playhead;
   isCalm(): boolean;
   /** Called with what is on screen, several times a second while it changes. */
   onFrame(shown: Composition): void;
   /** Called when the artwork cannot be drawn. It is tried again after the next change. */
   onFail(): void;
+  /** Called when a motion that plays once has reached its end. */
+  onEnd(): void;
 }
 
 /**
@@ -42,13 +48,19 @@ interface StageOptions {
 export function createStage(
   canvas: HTMLCanvasElement,
   shade: HTMLCanvasElement,
-  { isCalm, onFrame, onFail }: StageOptions,
+  { playhead, isCalm, onFrame, onFail, onEnd }: StageOptions,
 ): Stage {
   let renderer: Renderer | null = createRenderer(canvas);
   let composition: Composition | undefined;
   let moment = 0;
   let pace = 0;
   let playing = false;
+  let full = false;
+  let animated = false;
+  /** Seconds played, at the speed of the motion. */
+  let seconds = 0;
+  let measuring = 0;
+  let moving = false;
   let unfold: { from: number; since: number } | undefined;
   let frame = 0;
   let resting = 0;
@@ -89,6 +101,7 @@ export function createStage(
 
   function shownAt(now: number): Composition {
     const current = composition as Composition;
+    if (animated) return evaluate(current, playhead.get());
     const shown = { ...current, moment };
     if (!unfold) return shown;
     const share = Math.min(1, (now - unfold.since) / UNFOLD_MS);
@@ -101,21 +114,22 @@ export function createStage(
   }
 
   async function paint(shown: Composition, rest: boolean): Promise<void> {
-    const full = size();
+    const whole = size();
+    const still = animated ? (composition as Composition) : shown;
     const active = renderer;
     if (!active) {
-      const svg = await traceSvg(shown, full.width / full.height, '');
+      const svg = await traceSvg(shown, whole.width / whole.height, '', still);
       const context = canvas.getContext('2d');
       if (!context || disposed) return;
-      canvas.width = full.width;
-      canvas.height = full.height;
-      await drawSvg(context, svg, full.width, full.height);
+      canvas.width = whole.width;
+      canvas.height = whole.height;
+      await drawSvg(context, svg, whole.width, whole.height);
       return;
     }
     const { samples, shrink } = quality(rest);
-    const width = Math.round(full.width * shrink);
-    const height = Math.round(full.height * shrink);
-    const scene = buildScene(shown);
+    const width = Math.round(whole.width * shrink);
+    const height = Math.round(whole.height * shrink);
+    const scene = buildScene(shown, still);
     // At rest there is time to wait for the best shader. In motion a general one stands in.
     if (rest) await active.prepare(scene, samples);
     if (disposed || renderer !== active) return;
@@ -137,13 +151,41 @@ export function createStage(
   /** While the context is lost there is nothing to draw on. `restore` starts again. */
   const canDraw = () => composition && !busy && !disposed && !renderer?.isLost();
 
+  /** A motion follows the clock, so it takes as long as it says however slowly it is drawn. */
+  function advance(time: number) {
+    const motion = composition?.motion as Motion;
+    seconds += time;
+    moving = true;
+    playhead.set(positionAt(motion, seconds));
+    moving = false;
+    if (motion.mode === 'once' && playhead.get() === (motion.reverse ? 0 : 1)) {
+      playing = false;
+      onEnd();
+    }
+  }
+
+  function setPace() {
+    window.clearTimeout(measuring);
+    if (!composition || !playing) return;
+    const safe = animated ? (full ? 1 : safePace(composition)) : paceOf(composition);
+    pace = safe * (isCalm() ? 0.5 : 1);
+  }
+
+  const seek = () => {
+    if (moving || !composition?.motion) return;
+    seconds = secondsAt(composition.motion, playhead.get());
+    if (animated) change();
+  };
+  const unfollow = playhead.follow(seek);
+
   function tick(now: number) {
     frame = 0;
     if (!canDraw()) return;
     // A hidden tab stops the frames. Cap the gap so the picture resumes where it was.
-    const elapsed = Math.min(100, Math.max(0, now - previous)) / 1000;
+    const elapsed = Math.max(0, now - previous) / 1000;
     previous = now;
-    if (playing) moment += elapsed * pace;
+    if (playing && animated) advance(Math.min(1, elapsed) * pace);
+    else if (playing) moment += Math.min(0.1, elapsed) * pace;
     draw(shownAt(now), false);
     if (playing || unfold) request();
   }
@@ -231,30 +273,40 @@ export function createStage(
       const first = !composition;
       // While playing, the moment on screen is ahead. Going back to a rounded one would hold it up.
       if (jump || !playing) moment = next.moment;
+      const wasAnimated = animated;
+      animated = isAnimated(next);
       if (jump && !first && !isCalm()) {
         fade();
-        const from = canUnfold() ? unfoldFrom(next) : next.form.amount;
+        const from = !animated && canUnfold() ? unfoldFrom(next) : next.form.amount;
         unfold = from === next.form.amount ? undefined : { from, since: performance.now() };
       } else if (isCalm()) unfold = undefined;
       composition = next;
-      if (playing) pace = paceOf(next) * (isCalm() ? 0.5 : 1);
+      if (next.motion) seconds = secondsAt(next.motion, playhead.get());
+      // Measuring takes a while, so during a drag it waits for a pause.
+      window.clearTimeout(measuring);
+      if (animated && wasAnimated) measuring = window.setTimeout(setPace, 250);
+      else setPace();
       change();
     },
-    play(on) {
+    play(on, atFullSpeed = false) {
       playing = on;
+      full = atFullSpeed;
       if (composition) {
         moment = composition.moment;
-        if (on) pace = paceOf(composition) * (isCalm() ? 0.5 : 1);
+        if (composition.motion) seconds = secondsAt(composition.motion, playhead.get());
+        setPace();
       }
       previous = performance.now();
       change();
     },
     resize: change,
-    live: () => (playing ? Number(moment.toFixed(4)) : null),
+    live: () => (playing && !animated ? Number(moment.toFixed(4)) : null),
     dispose() {
       disposed = true;
       cancelAnimationFrame(frame);
       window.clearTimeout(resting);
+      window.clearTimeout(measuring);
+      unfollow();
       canvas.removeEventListener('webglcontextlost', lose);
       canvas.removeEventListener('webglcontextrestored', restore);
       renderer?.dispose();
