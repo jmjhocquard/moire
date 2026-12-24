@@ -24,6 +24,7 @@ frame took 241 ms in software when those choices were uniforms, and 102 ms when 
 constant. The renderer now compiles a shader for each kind of scene in the background. It fixes the
 choices but not the numbers, and its own frame time has not been measured yet.
 
-Tracing a composition to SVG took between 30 ms and 1.3 s, too slow to animate but well suited to
-export. Traced files differ from the shader by 0.3 to 8 levels out of 255 on average, in the 52
-compositions compared at 800 by 600 pixels.
+Tracing a composition to SVG took between 0.1 and 1.5 s, measured with two runs side by side. That is
+too slow to animate but well suited to export. Across 75 compositions at 800 by 600 pixels, traced
+files differ from the shader by 0.3 to 5.6 levels out of 255 on average, and at most 1.2% of pixels
+differ by more than 70 levels.
