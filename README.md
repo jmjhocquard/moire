@@ -64,11 +64,11 @@ Each of these is a GIF from the Save panel. They repeat without a seam.
 
 ![The fifteen patterns](docs/media/patterns.webp)
 
-|            |           |         |        |        |
-| ---------- | --------- | ------- | ------ | ------ |
-| Lines      | Chevrons  | Rings   | Spiral | Rays   |
-| Frames     | Dots      | Checks  | Rosette | Contours |
-| Labyrinth  | Crystal   | Needles | Cubes  | Tunnel |
+|           |          |         |         |          |
+| --------- | -------- | ------- | ------- | -------- |
+| Lines     | Chevrons | Rings   | Spiral  | Rays     |
+| Frames    | Dots     | Checks  | Rosette | Contours |
+| Labyrinth | Crystal  | Needles | Cubes   | Tunnel   |
 
 - **Contours** trace the levels of the form itself, like a map or a cut stone.
 - **Labyrinth** adds up waves in seeded directions, which grows spots, walls and nested bands.
@@ -81,10 +81,10 @@ Each of these is a GIF from the Save panel. They repeat without a seam.
 
 ![Ten forms that bend a sheet of checks](docs/media/forms.webp)
 
-|        |      |         |         |         |
-| ------ | ---- | ------- | ------- | ------- |
-| Wave   | Silk | Lens    | Fold    | Twist   |
-| Ripple | Well | Marble  | Lattice | Horizon |
+|        |      |        |         |         |
+| ------ | ---- | ------ | ------- | ------- |
+| Wave   | Silk | Lens   | Fold    | Twist   |
+| Ripple | Well | Marble | Lattice | Horizon |
 
 The eleventh form, Flat, leaves the sheet as it is, so that plates only meet each other.
 
@@ -108,14 +108,14 @@ never slows the motion down, and an exported file is the same whatever machine m
 
 ## Saving
 
-| Format         | What it holds                            | Sizes                     | Transparent |
-| -------------- | ---------------------------------------- | ------------------------- | ----------- |
-| PNG            | A picture, 16 samples per pixel          | 1000 to 3000 px           | Yes         |
-| SVG            | A picture as outlines                    | Any                       | No          |
-| MP4 (H.264)    | An animation, 24 to 60 frames a second   | 720 to 3840 px            | No          |
-| WebM (VP9)     | An animation, 24 to 60 frames a second   | 720 to 3840 px            | Yes         |
-| GIF            | An animation, 10 to 50 frames a second   | 320 to 800 px, 256 colors | Yes         |
-| PNG frames     | Every frame without loss, in one ZIP     | 1000 to 4000 px           | Yes         |
+| Format      | What it holds                          | Sizes                     | Transparent |
+| ----------- | -------------------------------------- | ------------------------- | ----------- |
+| PNG         | A picture, 16 samples per pixel        | 1000 to 3000 px           | Yes         |
+| SVG         | A picture as outlines                  | Any                       | No          |
+| MP4 (H.264) | An animation, 24 to 60 frames a second | 720 to 3840 px            | No          |
+| WebM (VP9)  | An animation, 24 to 60 frames a second | 720 to 3840 px            | Yes         |
+| GIF         | An animation, 10 to 50 frames a second | 320 to 800 px, 256 colors | Yes         |
+| PNG frames  | Every frame without loss, in one ZIP   | 1000 to 4000 px           | Yes         |
 
 Pick a shape, the number of runs and, for videos, a quality. Saving shows its progress and can be
 canceled. If your browser cannot make a format at a size, Moiré says so and does not swap in another.
@@ -148,17 +148,17 @@ whether single-key shortcuts are on. A link contains the settings of the artwork
 Everything works from the keyboard except dragging on the artwork, and positions can be typed instead.
 Press <kbd>?</kbd> for the full list. Shortcuts that are a single letter can be turned off there.
 
-| Key                                                                        | Does                                         |
-| -------------------------------------------------------------------------- | -------------------------------------------- |
-| <kbd>Space</kbd>                                                           | Play or pause                                |
-| <kbd>V</kbd>, <kbd>S</kbd>                                                 | Vary, Shuffle                                |
-| <kbd>[</kbd>, <kbd>]</kbd>                                                 | Previous and next study                      |
-| <kbd>L</kbd>, <kbd>T</kbd>, <kbd>H</kbd>                                   | Show or hide the library, timeline, controls |
-| <kbd>K</kbd>                                                               | Add or remove a key of the chosen setting    |
-| <kbd>F</kbd>                                                               | Full screen                                  |
-| <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Z</kbd>, with <kbd>Shift</kbd>           | Undo, redo                                   |
-| Arrow keys, with <kbd>Shift</kbd> or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> | Move a slider by one step, or by ten       |
-| <kbd>Delete</kbd>, or a double click                                       | Return a slider to its original value        |
+| Key                                                                          | Does                                         |
+| ---------------------------------------------------------------------------- | -------------------------------------------- |
+| <kbd>Space</kbd>                                                             | Play or pause                                |
+| <kbd>V</kbd>, <kbd>S</kbd>                                                   | Vary, Shuffle                                |
+| <kbd>[</kbd>, <kbd>]</kbd>                                                   | Previous and next study                      |
+| <kbd>L</kbd>, <kbd>T</kbd>, <kbd>H</kbd>                                     | Show or hide the library, timeline, controls |
+| <kbd>K</kbd>                                                                 | Add or remove a key of the chosen setting    |
+| <kbd>F</kbd>                                                                 | Full screen                                  |
+| <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Z</kbd>, with <kbd>Shift</kbd>             | Undo, redo                                   |
+| Arrow keys, with <kbd>Shift</kbd> or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> | Move a slider by one step, or by ten         |
+| <kbd>Delete</kbd>, or a double click                                         | Return a slider to its original value        |
 
 ## Browsers
 
@@ -212,20 +212,20 @@ pnpm dev
 
 The app is then at <http://localhost:4333/moire/>.
 
-| Script                         | Purpose                                                         |
-| ------------------------------ | --------------------------------------------------------------- |
-| `pnpm dev`                     | Start the development server                                    |
-| `pnpm build`, `pnpm preview`   | Check types and build to `dist/`, then serve that build         |
-| `pnpm lint`, `pnpm format`     | Check formatting and lint rules with Biome, or apply fixes      |
-| `pnpm typecheck`               | Check types                                                     |
-| `pnpm test`                    | Run the unit tests                                              |
-| `pnpm test:e2e`                | Run the browser tests in Chromium, against the production build |
-| `pnpm test:browsers`           | Run them in Firefox and WebKit, once Playwright installed both  |
-| `pnpm check`                   | Run lint, types, unit tests, build and the Chromium tests       |
-| `pnpm screenshots`             | Retake the screenshots from the production build                |
-| `node scripts/media.mjs`       | Remake the pictures and animations of this page                 |
-| `node scripts/sheets.mjs`      | Draw contact sheets of every pattern, form and study            |
-| `node scripts/benchmark.mjs`   | Measure drawing, playing and the answer to a click              |
+| Script                       | Purpose                                                         |
+| ---------------------------- | --------------------------------------------------------------- |
+| `pnpm dev`                   | Start the development server                                    |
+| `pnpm build`, `pnpm preview` | Check types and build to `dist/`, then serve that build         |
+| `pnpm lint`, `pnpm format`   | Check formatting and lint rules with Biome, or apply fixes      |
+| `pnpm typecheck`             | Check types                                                     |
+| `pnpm test`                  | Run the unit tests                                              |
+| `pnpm test:e2e`              | Run the browser tests in Chromium, against the production build |
+| `pnpm test:browsers`         | Run them in Firefox and WebKit, once Playwright installed both  |
+| `pnpm check`                 | Run lint, types, unit tests, build and the Chromium tests       |
+| `pnpm screenshots`           | Retake the screenshots from the production build                |
+| `node scripts/media.mjs`     | Remake the pictures and animations of this page                 |
+| `node scripts/sheets.mjs`    | Draw contact sheets of every pattern, form and study            |
+| `node scripts/benchmark.mjs` | Measure drawing, playing and the answer to a click              |
 
 To run the browser tests against a deployed copy, set its address:
 `MOIRE_URL=https://jmjhocquard.github.io/moire/ pnpm test:e2e`.
