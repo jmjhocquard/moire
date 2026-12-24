@@ -41,6 +41,8 @@ test('a still artwork gets keys, moves between them, and undo takes them back', 
   expect((await motionOf(page)).tracks).toMatchObject([
     { path: 'form.amount', keys: [{ at: 0, value: 26 }] },
   ]);
+  // Focus goes to the new track first.
+  await expect(page.locator('.lane-label')).toBeFocused();
   // Going elsewhere and changing the value adds a second key.
   await playhead(page).focus();
   await page.keyboard.press('End');

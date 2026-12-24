@@ -264,6 +264,8 @@ test('kept artworks that look the same are told apart', async ({ page }) => {
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
     await page.keyboard.press('Enter');
     await expect(kept.nth(i).locator('.study')).toContainText(name);
+    // The popup fades out, and the next one has a field of the same name.
+    await expect(page.locator('.popup')).toHaveCount(0);
   }
   const pressed = page.locator('.study[aria-pressed=true]');
   for (const name of ['Shallows', 'Deep water']) {
