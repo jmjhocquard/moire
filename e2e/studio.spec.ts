@@ -503,6 +503,15 @@ test('shuffle draws new artwork, and its address brings it back', async ({ page 
   expectSame(await picture(page), drawn);
 });
 
+test('leaving right after a change does not lose it', async ({ page }) => {
+  await open(page, 'kiln');
+  await press(page, 'Shuffle');
+  const { seed } = await composition(page);
+  await page.reload();
+  await settled(page);
+  expect((await composition(page)).seed).toBe(seed);
+});
+
 test('vary keeps the idea and changes the details', async ({ page }) => {
   await open(page, 'sonar');
   const before = await composition(page);

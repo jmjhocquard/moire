@@ -2,6 +2,7 @@ import { Popover } from '@base-ui/react/popover';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type Composition, MAX_INKS, type Plate, type PlateId } from '../engine/composition';
+import { showInks } from '../engine/controls';
 
 interface InkProps {
   /** What the color applies to, for example "Plate A ink 2". */
@@ -125,7 +126,12 @@ export function Inks({ id, composition, onChange }: InksProps) {
           aria-label={`Add an ink to plate ${id.toUpperCase()}`}
           onClick={() => {
             const unused = used.find((color) => !inks.includes(color));
-            onChange({ inks: [...inks, unused ?? '#808080'] });
+            // Every ink has to have a place in the pattern.
+            const { count, depth, ...next } = showInks({
+              ...composition[id],
+              inks: [...inks, unused ?? '#808080'],
+            });
+            onChange({ inks: next.inks, count, depth });
           }}
         >
           <Plus aria-hidden="true" />

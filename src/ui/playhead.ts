@@ -51,8 +51,12 @@ export function createPlayhead() {
 
 export type Playhead = ReturnType<typeof createPlayhead>;
 
+export const usePosition = ({ playhead }: Studio) =>
+  useSyncExternalStore(playhead.followCalmly, playhead.calm);
+
 /** The artwork as it stands at the playhead, for the controls. */
-export function useShown({ composition, playhead }: Studio) {
-  const position = useSyncExternalStore(playhead.followCalmly, playhead.calm);
+export function useShown(studio: Studio) {
+  const { composition } = studio;
+  const position = usePosition(studio);
   return isAnimated(composition) ? evaluate(composition, position) : composition;
 }

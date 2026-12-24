@@ -204,6 +204,19 @@ const PRESS: Partial<Record<Pattern, { weight: number; pitch: number }>> = {
   crystal: { weight: 50, pitch: 90 },
 };
 
+/** Give a labyrinth or a crystal as many bands as it takes for each of its inks to be seen. */
+export function showInks(plate: Plate): Plate {
+  const key = { labyrinth: 'count', crystal: 'depth' }[plate.pattern as string] as
+    | 'count'
+    | 'depth'
+    | undefined;
+  if (!key || plate.tone === 'form') return plate;
+  return { ...plate, [key]: Math.max(plate[key], 2 * (plate.inks.length - 1)) };
+}
+
+/** Arms that lean by some thirty degrees half way out, so that a spiral looks like one. */
+export const armsFor = (pitch: number) => Math.min(60, Math.round(1200 / pitch));
+
 /** Choose a pattern with fitting values. */
 export function choosePattern(
   composition: Composition,
@@ -223,13 +236,12 @@ export function choosePattern(
   }
   let count = special.count?.start ?? plate.count;
   const pitch = id === 'a' ? next.pitch : (composition.a.pitch * plate.pitch) / 100;
-  // Arms that leave the circle by some eighteen degrees half way out, so a spiral looks like one.
-  if (pattern === 'spiral') count = 612 / pitch;
+  if (pattern === 'spiral') count = armsFor(pitch);
   // Rays over rays show the difference between their numbers.
   if (pattern === 'rays' && id !== 'a' && composition.a.pattern === 'rays') {
     count = composition.a.count + 6;
   }
   next.count = snap(count, plateRange(id, next, 'count'));
   next.depth = special.depth?.start ?? plate.depth;
-  return { ...composition, [id]: next };
+  return { ...composition, [id]: showInks(next) };
 }

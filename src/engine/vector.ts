@@ -39,7 +39,7 @@ function sample(scene: Scene, plate: ScenePlate, width: number, height: number):
   // Several samples across the thinnest regular feature. Squeezed areas share the lower limit.
   const share = Math.max(0.15, plate.weight - Math.abs(plate.swell) / 2);
   const small = plate.pattern >= 12 ? 0.5 : 1;
-  const thinnest = repeatOf(plate) * share * small;
+  const thinnest = repeatOf(plate) * share * small * scene.zoom;
   const step = Math.min(MAX_STEP, Math.max(MIN_STEP, thinnest / 4));
   // One extra sample on every side, always outside, closes the outlines beyond the sheet.
   const columns = Math.ceil(width / step) + 3;

@@ -6,6 +6,7 @@ import {
   FORM_RANGES,
   type FormKey,
   PLATE_IDS,
+  PLATE_KEYS,
   type PlateId,
   type PlateKey,
   plateRange,
@@ -103,7 +104,8 @@ export function kindOf(path: Path, composition: Composition): Kind {
     return FORM_RANGES[kind][key as FormKey];
   }
   if (group === 'finish') {
-    return key === 'split' || key === 'grain' ? FINISH_RANGES[key as FinishKey] : null;
+    // Mirrors only exist whole.
+    return key === 'mirror' ? null : (FINISH_RANGES[key as FinishKey] ?? null);
   }
   if (!PLATE_IDS.includes(group as PlateId)) return null;
   const id = group as PlateId;
@@ -123,6 +125,8 @@ export function pathsOf(composition: Composition): Path[] {
     'moment',
     ...formKeys(composition).map((key) => `form.${key}`),
     ...plates.flatMap((id) => plateKeys(id, composition).map((key) => `${id}.${key}`)),
+    'finish.zoom',
+    'finish.turn',
     'finish.split',
     'finish.grain',
     'ground',
@@ -205,7 +209,10 @@ export function shapeAt(shape: Shape, turns: number): number {
   }
 }
 
-/** The value of a track at a position in the cycle. `loops` leads the last key back to the first. */
+/**
+ * The value of a track at a position in the cycle. `loops` leads the last key back to the first. A
+ * track that runs ahead passes its end on the way, so it always does.
+ */
 export function valueAt(track: Track, position: number, loops: boolean): Value | null {
   // The end of the cycle belongs to the last key, unless the track is moved in time.
   const at = track.offset === 0 ? clamp(position, 0, 1) : fract(position + track.offset);
@@ -226,7 +233,7 @@ export function valueAt(track: Track, position: number, loops: boolean): Value |
     const to = keys[i + 1] as Key;
     return blend(from.value, to.value, easeAt(from.ease, (at - from.at) / (to.at - from.at)));
   }
-  if (!loops) return i < 0 ? first.value : last.value;
+  if (!loops && track.offset === 0) return i < 0 ? first.value : last.value;
   const gap = first.at + 1 - last.at;
   if (gap < 1e-6) return i < 0 ? first.value : last.value;
   const since = i < 0 ? at + 1 - last.at : at - last.at;
@@ -465,17 +472,28 @@ export const newTrack = (path: Path): Track => ({
 
 const HEX = /^#[0-9a-f]{6}$/;
 
+/** Whether a path names a setting that could move in some artwork, if not in this one. */
+function isSetting(path: string): boolean {
+  if (path === 'moment' || path === 'ground' || /^[abc]\.ink\.[0-4]$/.test(path)) return true;
+  const [group, key = '', ...rest] = path.split('.');
+  if (rest.length > 0) return false;
+  if (group === 'form') return Object.hasOwn(FORM_RANGES.flat, key);
+  if (group === 'finish') return Object.hasOwn(FINISH_RANGES, key);
+  return PLATE_IDS.includes(group as PlateId) && PLATE_KEYS.includes(key as PlateKey);
+}
+
+/** A place in time from 0 to 1, as exact as links and the timeline write it. */
+const place = (value: unknown) => Number(clamp(Number(value) || 0, 0, 1).toFixed(4));
+
 /** Make any motion safe to play, or null where there is none. */
 export function normalizeMotion(input: unknown, composition: Composition): Motion | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Partial<Motion>;
-  const place = (value: unknown) => snap(Number(value), { min: 0, max: 1, step: 0.0001 }, 0);
   const tracks: Track[] = [];
   for (const track of (Array.isArray(raw.tracks) ? raw.tracks : []).slice(0, MAX_TRACKS)) {
     const path = String(track?.path ?? '');
     // A track may wait for a pattern that has its setting, as long as the name could be one.
-    const known = /^(moment|ground|(form|finish|[abc])\.[a-z]+|[abc]\.ink\.\d)$/.test(path);
-    if (!known || tracks.some((other) => other.path === path)) continue;
+    if (!isSetting(path) || tracks.some((other) => other.path === path)) continue;
     const isColor = path === 'ground' || path.includes('.ink.');
     const kind = kindOf(path, composition);
     const safe = (value: unknown): Value | null => {
@@ -485,7 +503,7 @@ export function normalizeMotion(input: unknown, composition: Composition): Motio
       return Number(clamp(value, limits.min, limits.max).toFixed(3));
     };
     const keys: Key[] = [];
-    for (const key of sortKeys(Array.isArray(track.keys) ? track.keys : []).slice(0, MAX_KEYS)) {
+    for (const key of (Array.isArray(track.keys) ? track.keys : []).slice(0, MAX_KEYS)) {
       const value = safe(key.value);
       const at = place(key.at);
       if (value === null || keys.some((other) => Math.abs(other.at - at) < TOUCHING)) continue;
@@ -504,7 +522,8 @@ export function normalizeMotion(input: unknown, composition: Composition): Motio
     const shape = SHAPES.find((name) => name === track.wave?.shape);
     const cycles = snap(Number(track.wave?.cycles), { min: 1, max: MAX_CYCLES, step: 1 }, 1);
     const wave = shape && low !== null && high !== null ? { shape, low, high, cycles } : null;
-    tracks.push({ path, on: Boolean(track.on), offset: place(track.offset) % 1, keys, wave });
+    const offset = place(track.offset) % 1;
+    tracks.push({ path, on: Boolean(track.on), offset, keys: sortKeys(keys), wave });
   }
   return {
     duration: snap(Number(raw.duration), DURATION, EMPTY.duration),

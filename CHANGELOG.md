@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.2.0 (2026-12-24)
+
+### New
+
+- **Motion studio:** a timeline with keys, waves and editable curves for almost any setting. It has loop,
+  ping-pong and once, speed, direction, tracks that run ahead, eight presets, and motions that can be
+  copied to another artwork
+- **Animations as files:** MP4, WebM, GIF and numbered PNG frames, with progress, cancel and, except for
+  MP4, transparent backgrounds
+- **Seven patterns:** rosette, contours, labyrinth, crystal, needles, cubes and tunnel
+- **Three forms:** marble, lattice and horizon
+- **A third plate,** and new settings for every plate: phase, gradient, and counts that suit the pattern
+- **Finish:** zoom, turn, mirrors, color split and grain
+- **48 studies** in seven groups, eight of them moving
+- **A library** with search, groups and artworks of your own, which stay in your browser
+- Transparent PNG, single-key shortcuts, full screen, and a list of all shortcuts
+- Tests in Firefox and WebKit
+
+### Fixed
+
+- Small pictures of the studies no longer hold up the page while they are drawn
+- Without a graphics card, the page keeps answering while it plays, and draws many times faster
+- An artwork is not lost when the page is reloaded right after a change
+- A plate or form that is chosen but cannot be seen is pointed out, with a way to show it
+
+### Changed
+
+- The untouched address of a study is now its name, such as `#kiln`. Links from 1.1.0 still open
+- Shuffle numbers from 1.1.0 give other artworks. Links to them keep what they showed
+- The README, its pictures and the benchmarks were made again from this version
+
 ## 1.1.0 (2026-12-24)
 
 - New interface that takes its colors from the artwork, with layouts for desktop, tablet and phone

@@ -1,5 +1,6 @@
+import { toRgb } from './color';
 import { type Composition, PLATE_IDS } from './composition';
-import { sweep } from './measure';
+import { markOf, sweep, sweepBetween } from './measure';
 import { paint } from './paint';
 import { buildScene, type Scene } from './resolve';
 import {
@@ -11,9 +12,11 @@ import {
   periodOf,
   positionAt,
   read,
+  runOf,
   type Shape,
   type Track,
   type Value,
+  valueAt,
 } from './timeline';
 
 /** WCAG 2.3.1 allows three flashes a second. */
@@ -53,26 +56,84 @@ export function unfoldFrom(composition: Composition): number {
   return form.amount;
 }
 
-/** Times a second that a track goes there and back, which is how often a color or weight can flash. */
-function beatsOf(track: Track, seconds: number, composition: Composition): number {
-  if (!applies(track, composition)) return 0;
-  if (track.wave) return (track.wave.cycles * (track.wave.shape === 'wander' ? 3 : 1)) / seconds;
-  const { keys } = track;
-  let closest = Number.POSITIVE_INFINITY;
-  for (let i = 2; i < keys.length; i++) {
-    const [a, b, c] = keys.slice(i - 2, i + 1).map((key) => key.value) as [Value, Value, Value];
-    const returns = typeof a === 'number' ? (Number(b) - a) * (Number(c) - Number(b)) < 0 : a !== b;
-    if (returns) closest = Math.min(closest, (keys[i]?.at ?? 1) - (keys[i - 2]?.at ?? 0));
+const fract = (value: number) => value - Math.floor(value);
+const INSTANT = 1e-6;
+
+/** Positions, in order, between which a track runs one way: its keys, its curves and its seam. */
+function landmarks({ wave, keys, offset }: Track): number[] {
+  const places = [0, INSTANT, 1 - INSTANT];
+  if (wave) {
+    const count = wave.cycles * 24;
+    for (let i = 0; i <= count; i++) places.push(i / count, i / count - INSTANT);
   }
-  return 1 / (closest * seconds);
+  keys.forEach(({ at }, i) => {
+    const next = keys[i + 1]?.at ?? (keys[0]?.at ?? 0) + 1;
+    for (let part = 0; part < 8; part++) places.push(at + ((next - at) * part) / 8);
+    // A key that holds its value jumps to the next one.
+    places.push(next - INSTANT);
+  });
+  const ends = offset === 0 ? [1] : [];
+  return [...new Set(places.map((place) => fract(place - offset))), 0, ...ends].sort(
+    (a, b) => a - b,
+  );
+}
+
+/**
+ * Times a second that a track goes there and back, which is how often a color or weight can flash.
+ * In between, a value may rest for as long as it likes. `seconds` is the length of one run.
+ */
+function beatsOf(track: Track, seconds: number, composition: Composition): number {
+  const { motion } = composition;
+  if (!motion || !applies(track, composition)) return 0;
+  const run = landmarks(track).map((position) => {
+    const value = valueAt(track, position, motion.mode === 'loop') ?? 0;
+    return { at: position * seconds, parts: typeof value === 'number' ? [value] : toRgb(value) };
+  });
+  const isOnce = motion.mode === 'once';
+  const period =
+    motion.mode === 'pingpong'
+      ? [...run, ...run.toReversed().map(({ at, parts }) => ({ at: 2 * seconds - at, parts }))]
+      : run;
+  const length = motion.mode === 'pingpong' ? 2 * seconds : seconds;
+  // Enough rounds to fill a second, and to see every way there and back once.
+  const rounds = isOnce ? 1 : Math.ceil(1 / length) + 2;
+  const parts = period[0]?.parts.length ?? 0;
+  let most = 0;
+  for (let part = 0; part < parts; part++) {
+    const turns: number[] = [];
+    let way = 0;
+    let last = period[0] as (typeof period)[number];
+    let start = 0;
+    for (let round = 0; round < rounds; round++) {
+      for (const { at, parts } of period) {
+        const change = (parts[part] as number) - (last.parts[part] as number);
+        // Every change starts where the last one ended, however long it rested there.
+        if (Math.abs(change) > 1e-6) {
+          if (Math.sign(change) !== way && (way !== 0 || isOnce)) turns.push(start);
+          way = Math.sign(change);
+        }
+        last = { at, parts };
+        start = round * length + at;
+      }
+    }
+    if (isOnce) turns.push(start);
+    for (let i = 0; i < turns.length; i++) {
+      for (let pairs = 1; i + 2 * pairs < turns.length; pairs++) {
+        const time = (turns[i + 2 * pairs] as number) - (turns[i] as number);
+        most = Math.max(most, pairs / Math.max(1, time));
+        if (time >= 1) break;
+      }
+    }
+  }
+  return most;
 }
 
 /** Repeats that pass a spot in each of `count` equal steps through the timeline. */
 function sweeps(composition: Composition, count: number): number[] {
-  let before = buildScene(evaluate(composition, 0), composition);
+  let before = markOf(buildScene(evaluate(composition, 0), composition));
   return Array.from({ length: count }, (_, i) => {
-    const after = buildScene(evaluate(composition, (i + 1) / count), composition);
-    const passed = sweep(before, after);
+    const after = markOf(buildScene(evaluate(composition, (i + 1) / count), composition));
+    const passed = sweepBetween(before, after);
     before = after;
     return passed;
   });
@@ -95,8 +156,7 @@ const rates = new WeakMap<Composition, number>();
 function measureFlashes(composition: Composition): number {
   const { motion } = composition;
   if (!motion) return 0;
-  const period = periodOf(motion);
-  const run = period / (motion.mode === 'pingpong' ? 2 : 1);
+  const run = runOf(motion);
   const count = Math.min(360, Math.max(24, Math.ceil(run * 12)));
   const step = run / count;
   const moves = motion.tracks.some((track) => applies(track, composition));
@@ -134,31 +194,43 @@ function alike(first: Scene, second: Scene): boolean {
 export const safePace = (composition: Composition) =>
   Math.min(1, FLASH_LIMIT / Math.max(flashRate(composition), 1e-6));
 
-/** The setting that starts over with a jump when a loop closes, if there is one. */
+/**
+ * The setting that jumps where it starts over, if there is one. A track that runs ahead starts over
+ * somewhere on the way, in every mode. The others only do so where a loop closes.
+ */
 export function jumpsAt(composition: Composition): Track | null {
   const { motion } = composition;
-  if (motion?.mode !== 'loop') return null;
+  if (!motion) return null;
   return (
     motion.tracks.find((track) => {
       if (!applies(track, composition)) return false;
+      if (track.offset === 0 && motion.mode !== 'loop') return false;
+      const seam = 1 - track.offset;
       const only = { ...composition, motion: { ...motion, tracks: [track] } };
       return !alike(
-        buildScene(evaluate(only, 1 - 1e-6), composition),
-        buildScene(evaluate(only, 0), composition),
+        buildScene(evaluate(only, seam - INSTANT), composition),
+        buildScene(evaluate(only, seam % 1), composition),
       );
     }) ?? null
   );
 }
 
+const stepsOf = (motion: Motion, fps: number) => Math.max(1, Math.round(periodOf(motion) * fps));
+
 /** One frame of an export. The last frame of a loop is the one before the first comes round again. */
 export function frameAt(composition: Composition, frame: number, fps: number): Composition {
   const { motion } = composition;
-  return motion ? evaluate(composition, positionAt(motion, frame / fps)) : composition;
+  if (!motion) return composition;
+  // A period is rarely a whole number of frames. All of them give way a little, so that the last
+  // step of a loop is as long as the others and a single run ends where it should.
+  const steps = stepsOf(motion, fps);
+  const seconds = (frame / steps) * periodOf(motion);
+  return evaluate(composition, positionAt(motion, frame === steps ? periodOf(motion) : seconds));
 }
 
 /** Frames in one period. A run that plays once also shows where it ends. */
 export function framesOf(motion: Motion, fps: number): number {
-  return Math.max(1, Math.round(periodOf(motion) * fps) + (motion.mode === 'once' ? 1 : 0));
+  return stepsOf(motion, fps) + (motion.mode === 'once' ? 1 : 0);
 }
 
 // Presets
@@ -223,8 +295,19 @@ export const PRESETS: Preset[] = [
     note: 'The form rises and falls, and the ink with it.',
     make: (composition, reach) => [
       ...around(composition, 'form.amount', 22 * reach),
-      ...printed(composition).flatMap((id) => around(composition, `${id}.weight`, 12, 0.25)),
+      // Solid bands stay solid. Thinner ones would only open gaps between them.
+      ...printed(composition)
+        .filter((id) => composition[id].weight <= 95)
+        .flatMap((id) => around(composition, `${id}.weight`, 12, 0.25)),
     ],
+  },
+  {
+    name: 'Zoom',
+    note: 'The whole picture comes closer and moves away again.',
+    make: ({ finish }, reach) => {
+      const near = finish.zoom * (1 + 0.6 * reach);
+      return [swing('finish.zoom', finish.zoom, Math.min(400, Math.round(near)))];
+    },
   },
   {
     name: 'Orbit',
@@ -288,24 +371,31 @@ export const PRESETS: Preset[] = [
 ];
 
 const LENGTHS = [4, 6, 8, 10, 12, 16, 20, 24];
+/** Only for artworks where even the smallest movement would be too fast otherwise. */
+const LONG = [30, 40, 60];
 const REACHES = [1, 0.7, 0.5, 0.35, 0.25, 0.15, 0.08];
 /** Repeats a second that a preset may move past any spot. */
 const CALM = 1.2;
 
 /** A preset at the shortest length that stays calm, or null if this artwork cannot use it. */
 export function presetFor(preset: Preset, composition: Composition): Motion | null {
+  let last: { motion: Motion; fastest: number } | null = null;
+  const lengthFor = (fastest: number, lengths: number[]) =>
+    lengths.find((seconds) => seconds >= (preset.least ?? 0) && fastest / seconds <= CALM);
   for (const reach of REACHES) {
     const tracks = preset.make(composition, reach);
     if (tracks.length === 0) return null;
     const motion: Motion = { duration: 1, mode: 'loop', speed: 100, reverse: false, tracks };
     const count = 72;
     // At its fastest over one second. Any longer length is slower in proportion.
-    const fastest = Math.max(...sweeps({ ...composition, motion }, count)) * count;
-    const beats = Math.max(...tracks.map((track) => beatsOf(track, 1, composition)));
-    const length = LENGTHS.find(
-      (seconds) => seconds >= (preset.least ?? 0) && Math.max(fastest, beats) / seconds <= CALM,
-    );
-    if (length) return { ...motion, duration: length };
+    const swept = Math.max(...sweeps({ ...composition, motion }, count)) * count;
+    // Over a very long run nothing is averaged, so the rate scales with the length.
+    const beats = tracks.map((track) => beatsOf(track, 1000, { ...composition, motion }) * 1000);
+    const fastest = Math.max(swept, ...beats);
+    const duration = lengthFor(fastest, LENGTHS);
+    if (duration) return { ...motion, duration };
+    if (!last || fastest < last.fastest) last = { motion, fastest };
   }
-  return null;
+  const duration = last && lengthFor(last.fastest, LONG);
+  return last && duration ? { ...last.motion, duration } : null;
 }

@@ -13,21 +13,26 @@ export interface Saved {
 const KEY = 'moire.saved';
 const MOST = 200;
 const listeners = new Set<() => void>();
-let known: { text: string | null; list: Saved[] } = { text: null, list: [] };
+/** `others` are entries that this version cannot read. They stay where they are. */
+let known: { text: string | null; list: Saved[]; others: unknown[] } = {
+  text: null,
+  list: [],
+  others: [],
+};
 
-function parse(text: string | null): Saved[] {
+const isSaved = (item: Partial<Saved> | null): item is Saved =>
+  typeof item?.id === 'string' &&
+  typeof item.name === 'string' &&
+  typeof item.code === 'string' &&
+  decode(item.code) !== null;
+
+function parse(text: string | null): { list: Saved[]; others: unknown[] } {
   try {
-    const list: unknown = JSON.parse(text ?? '[]');
-    if (!Array.isArray(list)) return [];
-    return list.filter(
-      (item): item is Saved =>
-        typeof item?.id === 'string' &&
-        typeof item.name === 'string' &&
-        typeof item.code === 'string' &&
-        decode(item.code) !== null,
-    );
+    const all: unknown = JSON.parse(text ?? '[]');
+    if (!Array.isArray(all)) return { list: [], others: [] };
+    return { list: all.filter(isSaved), others: all.filter((item) => !isSaved(item)) };
   } catch {
-    return [];
+    return { list: [], others: [] };
   }
 }
 
@@ -38,14 +43,15 @@ function load(): Saved[] {
   } catch {
     // Storage can be turned off. Then there is nothing to show.
   }
-  if (text !== known.text) known = { text, list: parse(text) };
+  if (text !== known.text) known = { text, ...parse(text) };
   return known.list;
 }
 
 /** Returns whether the browser let it be stored. */
 function store(list: Saved[]): boolean {
+  load();
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(list));
+    window.localStorage.setItem(KEY, JSON.stringify([...list, ...known.others]));
   } catch {
     return false;
   }

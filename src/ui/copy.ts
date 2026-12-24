@@ -97,8 +97,18 @@ const FORM_LABELS: Record<FormKind, Labels<FormKey>> = {
   horizon: { amount: ['Depth', '%'], size: ['Softness'], turn: ['Tilt', '°'] },
 };
 
+/** For a position, and for a track that waits for a form with its setting. */
+const OTHER_LABELS: Record<FormKey, [label: string, unit?: string]> = {
+  amount: ['Strength', '%'],
+  size: ['Size'],
+  turn: ['Direction', '°'],
+  detail: ['Detail'],
+  x: ['Across'],
+  y: ['Down'],
+};
+
 export const formField = (kind: FormKind, key: FormKey): Field<FormKey> => {
-  const [label, unit = ''] = FORM_LABELS[kind][key] ?? [key === 'x' ? 'Across' : 'Down'];
+  const [label, unit = ''] = FORM_LABELS[kind][key] ?? OTHER_LABELS[key];
   return { key, label, unit };
 };
 
@@ -148,6 +158,8 @@ export const plateFields = (id: PlateId, composition: Composition): Field<PlateK
     .map((key) => plateField(id, composition[id].pattern, key));
 
 export const FINISH_FIELDS: Field<FinishKey>[] = [
+  { key: 'zoom', label: 'Zoom', unit: '%' },
+  { key: 'turn', label: 'Turn', unit: '°' },
   { key: 'mirror', label: 'Mirrors' },
   { key: 'split', label: 'Color split', unit: '%' },
   { key: 'grain', label: 'Grain', unit: '%' },
@@ -162,7 +174,10 @@ export function pathName(path: string, composition: Composition): string {
   if (group === 'form') {
     return `Form ${lower(formField(composition.form.kind, key as FormKey).label)}`;
   }
-  if (group === 'finish') return FINISH_FIELDS.find((field) => field.key === key)?.label ?? key;
+  if (group === 'finish') {
+    const label = FINISH_FIELDS.find((field) => field.key === key)?.label ?? key;
+    return key === 'zoom' || key === 'turn' ? `Picture ${lower(label)}` : label;
+  }
   const plate = `Plate ${group.toUpperCase()}`;
   if (key === 'ink') return `${plate} ink ${Number(index) + 1}`;
   const { pattern } = composition[group as PlateId];
@@ -172,7 +187,7 @@ export function pathName(path: string, composition: Composition): string {
 export function pathUnit(path: string, composition: Composition): string {
   const [group = '', key = ''] = path.split('.');
   if (group === 'form') return formField(composition.form.kind, key as FormKey).unit ?? '';
-  if (group === 'finish') return '%';
+  if (group === 'finish') return FINISH_FIELDS.find((field) => field.key === key)?.unit ?? '';
   if (!key) return '';
   return (
     plateField(group as PlateId, composition[group as PlateId].pattern, key as PlateKey).unit ?? ''

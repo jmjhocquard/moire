@@ -12,6 +12,7 @@ import {
   pick,
   picture,
   press,
+  settled,
   slider,
   test,
   type,
@@ -82,7 +83,7 @@ test('keys can be dragged, typed, eased, removed and cleared', async ({ page }) 
   if (!box) throw new Error('No lane');
 
   // This track runs half a cycle ahead, so its first key shows in the middle.
-  const first = page.getByRole('button', { name: 'Form depth, key at 7.0 s' });
+  const first = page.getByRole('button', { name: 'Form depth, key at 11.0 s' });
   const middle = await first.boundingBox();
   if (!middle) throw new Error('No key');
   const y = middle.y + middle.height / 2;
@@ -95,7 +96,7 @@ test('keys can be dragged, typed, eased, removed and cleared', async ({ page }) 
 
   await expect(page.getByRole('region', { name: 'Form depth, motion' })).toBeVisible();
   await type(page, 'Key value', '25');
-  await type(page, 'Key time', '9.8');
+  await type(page, 'Key time', '15.4');
   await page.getByLabel('Then').selectOption('Hold');
   const typed = (await motionOf(page)).tracks[0]?.keys.find(({ value }) => value === 25);
   expect(typed?.at).toBeCloseTo(0.2, 2);
@@ -141,7 +142,7 @@ test('curves can be bent with the pointer and the keyboard', async ({ page }) =>
 
 test('a setting can swing in a wave instead, run ahead and be left out', async ({ page }) => {
   await open(page, 'metronome');
-  await page.locator('.lane-label').click();
+  await page.locator('.lane-label').first().click();
   await pick(page, 'Wave shape', 'Triangle');
   await type(page, 'Plate B angle, to', '12');
   await type(page, 'Times a cycle', '2');
@@ -312,4 +313,85 @@ test('a still artwork is given a motion before it is saved as an animation', asy
   await press(page, 'Let it drift');
   await expect(page.locator('.film-sum')).toBeVisible();
   expect((await composition(page)).motion?.tracks.length).toBeGreaterThan(0);
+});
+
+test('a link with settings that do not exist opens all the same', async ({ page }) => {
+  await open(page, '3_t8,loop,100,0_za.tone~1~0~~0,1,l_zform.kind~1~0~~0,1,l');
+  await expect(page.getByRole('heading', { name: 'No. 7' })).toBeVisible();
+  expect((await motionOf(page)).tracks).toEqual([]);
+});
+
+test('a key follows a slow drag, and a new one is chosen wherever it is set', async ({ page }) => {
+  await open(page, 'origami');
+  const box = await page.locator('.lane').first().boundingBox();
+  const key = await page.getByRole('button', { name: 'Form depth, key at 11.0 s' }).boundingBox();
+  if (!box || !key) throw new Error('No lane');
+  const y = key.y + key.height / 2;
+  await page.keyboard.down('Shift');
+  await page.mouse.move(key.x + key.width / 2, y);
+  await page.mouse.down();
+  for (const share of [0.5537, 0.5871, 0.6123, 0.6457]) {
+    await page.mouse.move(box.x + box.width * share, y);
+    await expect(page.locator('.key').first()).toBeVisible();
+  }
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  const moved = (await motionOf(page)).tracks[0]?.keys.find(({ value }) => value === 0)?.at;
+  expect(moved).toBeCloseTo(0.1457, 2);
+
+  await playhead(page).focus();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight');
+  await press(page, 'Add a key');
+  await expect(field(page, 'Key value')).toBeVisible();
+});
+
+test('the preview of a picture shows the frame on screen', async ({ page }) => {
+  await open(page, '3_ap.40_aw.5_t8,loop,100,0_zground~1~0~~0,ff0000,l;1,0000ff,l');
+  await playhead(page).focus();
+  await page.keyboard.press('End');
+  await settled(page);
+  await press(page, 'Save');
+  const preview = page.locator('.save-preview canvas');
+  await expect(preview).toHaveAttribute('data-drawn', 'true');
+  const color = await preview.evaluate((element) => {
+    const canvas = element as HTMLCanvasElement;
+    const { data } = (canvas.getContext('2d') as CanvasRenderingContext2D).getImageData(
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+    let [red, blue] = [0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      red += data[i] as number;
+      blue += data[i + 2] as number;
+    }
+    return { red, blue };
+  });
+  expect(color.blue).toBeGreaterThan(color.red * 3);
+});
+
+test('a change on the way back leaves the direction alone', async ({ page }) => {
+  await open(page, 'free-fall');
+  await pick(page, 'Playback', 'Ping-pong');
+  await type(page, 'Length in seconds', '3');
+  await press(page, 'Play');
+  // Wait for the way back, and stay well clear of the start.
+  let last = 0;
+  await expect
+    .poll(
+      async () => {
+        const now = await at(page);
+        const isBack = now < last && now > 1.8;
+        last = now;
+        return isBack;
+      },
+      { intervals: [60], timeout: 20_000 },
+    )
+    .toBe(true);
+  const before = await at(page);
+  await slider(page, 'Finish grain').press('ArrowRight');
+  await page.waitForTimeout(250);
+  expect(await at(page)).toBeLessThan(before);
 });

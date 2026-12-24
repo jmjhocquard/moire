@@ -1,5 +1,5 @@
 // Measures how fast Moiré draws, plays and answers. Run `pnpm build` first, then
-//   node scripts/benchmark.mjs
+//   node scripts/benchmark.mjs [frames] [using] [saving]
 // It draws without a graphics card, as most headless browsers do. To use a graphics card, set
 // MOIRE_LAUNCH to the launch options that Playwright needs for it, as JSON.
 import { chromium } from '@playwright/test';
@@ -17,14 +17,20 @@ const [bundle] = await build({
   build: { write: false, lib: { entry: 'e2e/engine-entry.ts', formats: ['iife'], name: 'engine' } },
 });
 
-/** Single frames, each forced to finish by reading a pixel. */
-async function frames() {
+/** An empty page with the engine on it. */
+async function engine() {
   const page = await open();
   await page.route('**/blank.html', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Engine</title>' }),
   );
   await page.goto(`${address}blank.html`);
   await page.addScriptTag({ content: `${bundle.output[0].code}\nwindow.engine = engine;` });
+  return page;
+}
+
+/** Single frames, each forced to finish by reading a pixel. */
+async function frames() {
+  const page = await engine();
   const { card, times, plates } = await page.evaluate(async () => {
     const e = window.engine;
     const canvas = document.createElement('canvas');
@@ -122,7 +128,58 @@ async function using() {
   await page.close();
 }
 
-await frames();
-await using();
+/** Files, made one after another from a moving study. */
+async function saving() {
+  const page = await engine();
+  const results = await page.evaluate(async () => {
+    const e = window.engine;
+    const { composition } = e.STUDIES.find(({ id }) => id === 'free-fall');
+    const short = { ...composition, motion: { ...composition.motion, duration: 1 } };
+    const { signal } = new AbortController();
+    const found = [];
+    const time = async (name, make) => {
+      const from = performance.now();
+      const blob = await make();
+      const seconds = ((performance.now() - from) / 1000).toFixed(1);
+      found.push(`${name}: ${seconds} s, ${(blob.size / 1000).toFixed(0)} kB`);
+    };
+    await time('PNG of 3000 × 3000', async () => {
+      const painter = e.createPainter(3000, 3000, { samples: 4, clear: false });
+      await painter.draw(composition, composition, signal);
+      const blob = await painter.toPng();
+      painter.dispose();
+      return blob;
+    });
+    const film = (format, side, fps) => async () =>
+      e.film(
+        {
+          ...{ composition: short, format, width: side, height: side, fps },
+          ...{ repeats: 1, quality: 'high', clear: false },
+        },
+        () => {},
+        signal,
+      );
+    for (const [format, side, fps] of [
+      ['mp4', 720, 24],
+      ['webm', 720, 24],
+      ['gif', 480, 25],
+      ['png', 1000, 24],
+    ]) {
+      const name = `${format}, ${fps} frames of ${side} × ${side}`;
+      await time(name, film(format, side, fps)).catch((error) =>
+        found.push(`${name}: ${error.message}`),
+      );
+    }
+    return found;
+  });
+  console.log(results.join('\n'));
+  await page.close();
+}
+
+const parts = { frames, using, saving };
+const wanted = process.argv.slice(2);
+for (const [name, measure] of Object.entries(parts)) {
+  if (wanted.length === 0 || wanted.includes(name)) await measure();
+}
 await browser.close();
 await server.close();

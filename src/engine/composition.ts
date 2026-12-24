@@ -109,6 +109,10 @@ export interface Finish {
   split: number;
   /** Bare specks in the ink, in percent. */
   grain: number;
+  /** Size of the whole picture, in percent. */
+  zoom: number;
+  /** Turn of the whole picture, in degrees. */
+  turn: number;
 }
 
 export const PLATE_IDS = ['a', 'b', 'c'] as const;
@@ -241,6 +245,8 @@ export const FINISH_RANGES: Record<FinishKey, Range> = {
   mirror: { min: 0, max: 12, step: 1 },
   split: PERCENT,
   grain: PERCENT,
+  zoom: { min: 25, max: 400, step: 1, scale: 'log' },
+  turn: { min: -180, max: 180, step: 1 },
 };
 
 const FORM_COMMON = {

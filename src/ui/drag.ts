@@ -39,7 +39,12 @@ const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
  * The change a drag makes, worked out from the artwork as it was when the drag began. Moving a form
  * along its grain would show nothing, so the plates go with it in that direction.
  */
-export function dragged(from: Composition, target: Target, { x, y, pinch }: Drag) {
+export function dragged(from: Composition, target: Target, { x: right, y: down, pinch }: Drag) {
+  // The picture may be turned and enlarged, and the fingers go along with what they see.
+  const angle = (from.finish.turn * Math.PI) / 180;
+  const share = 100 / from.finish.zoom;
+  const x = (right * Math.cos(angle) + down * Math.sin(angle)) * share;
+  const y = (down * Math.cos(angle) - right * Math.sin(angle)) * share;
   return (current: Composition): Composition => {
     const moved = (place: { x: number; y: number }, dx: number, dy: number) => ({
       x: Math.round(place.x + dx),

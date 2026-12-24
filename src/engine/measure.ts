@@ -106,18 +106,38 @@ function inEye(scene: Scene, plate: ScenePlate, x: number, y: number): boolean {
   const point = placeOn(scene, plate, x, y);
   const reach = Math.hypot(point.x, point.y);
   if (plate.pattern === 3) return reach < Math.max(SPIRAL_EYE, turns * SPIRAL_CORE);
-  return reach * plate.pitch * Math.PI * 2 < FINE_RAYS * turns;
+  return reach * plate.pitch * scene.zoom * Math.PI * 2 < FINE_RAYS * turns;
 }
 
+/** Which repeats every plate shows at every spot, so that a scene is only worked out once. */
+export interface Mark {
+  plates: ScenePlate[];
+  spots: { found: number[]; inEye: boolean }[][];
+}
+
+export const markOf = (scene: Scene): Mark => ({
+  plates: scene.plates,
+  spots: Array.from(spots(), ([x, y]) =>
+    scene.plates.map((plate) => ({
+      found: phases(scene, plate, x, y),
+      inEye: inEye(scene, plate, x, y),
+    })),
+  ),
+});
+
 /** The most repeats that pass any one spot, for a plate or for its fringes, between two scenes. */
-export function sweep(from: Scene, to: Scene): number {
+export const sweep = (from: Scene, to: Scene) => sweepBetween(markOf(from), markOf(to));
+
+export function sweepBetween(from: Mark, to: Mark): number {
+  const partners = from.plates.map(({ id }) => to.plates.findIndex((plate) => plate.id === id));
   let most = 0;
-  for (const [x, y] of spots()) {
-    const changes = from.plates.map((plate) => {
-      const next = to.plates.find(({ id }) => id === plate.id);
-      if (!next || inEye(from, plate, x, y)) return [];
-      const before = phases(from, plate, x, y);
-      return phases(to, next, x, y).map((after, k) => stepOf(plate, after - (before[k] as number)));
+  from.spots.forEach((before, spot) => {
+    const after = to.spots[spot] as Mark['spots'][number];
+    const changes = from.plates.map((plate, i) => {
+      const was = before[i];
+      const now = after[partners[i] as number];
+      if (!was || !now || was.inEye) return [];
+      return now.found.map((phase, k) => stepOf(plate, phase - (was.found[k] as number)));
     });
     changes.forEach((own, i) => {
       for (const a of own) {
@@ -127,6 +147,6 @@ export function sweep(from: Scene, to: Scene): number {
         }
       }
     });
-  }
+  });
   return most;
 }

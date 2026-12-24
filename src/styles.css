@@ -2008,3 +2008,12 @@ kbd {
     transition-duration: 0.01ms !important;
   }
 }
+
+.mishap {
+  max-width: 34rem;
+  margin: 18vh auto;
+  padding: 0 1.5rem;
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}

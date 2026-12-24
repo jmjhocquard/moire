@@ -44,7 +44,7 @@ const ORIGIN: Composition = {
   a: { ...PLATE, on: true, pitch: 20 },
   b: PLATE,
   c: PLATE,
-  finish: { mirror: 0, split: 0, grain: 0 },
+  finish: { mirror: 0, split: 0, grain: 0, zoom: 100, turn: 0 },
   moment: 0,
   motion: null,
 };
@@ -76,7 +76,13 @@ const PLATE_CODES: Record<keyof Plate, string> = {
   tone: 't',
   blend: 'b',
 };
-const FINISH_CODES: Record<keyof Finish, string> = { mirror: 'm', split: 's', grain: 'g' };
+const FINISH_CODES: Record<keyof Finish, string> = {
+  mirror: 'm',
+  split: 's',
+  grain: 'g',
+  zoom: 'z',
+  turn: 't',
+};
 
 type Setting = string | number | boolean | string[];
 

@@ -428,6 +428,9 @@ export function PlateColor({ studio, id, onKey }: ColorProps & { id: PlateId }) 
           />
         )}
       </div>
+      {plate.pattern === 'cubes' && plate.tone === 'turns' && plate.inks.length > 3 && (
+        <p className="hint">A cube has three faces, so only its first three inks are printed.</p>
+      )}
       {plate.inks.length > 1 && (
         <div className="color-row">
           <span aria-hidden="true">Ink order</span>

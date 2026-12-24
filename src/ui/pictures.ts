@@ -51,15 +51,15 @@ function start(): Worker {
   return worker;
 }
 
-/** An animated artwork shows the frame it opens on. */
 const pixelsFor = (
   composition: Composition,
+  position: number,
   frame: Frame,
   queue: Job[],
   wanted: () => boolean,
 ): Promise<Uint8ClampedArray<ArrayBuffer> | null> =>
   new Promise((resolve, reject) => {
-    const scene = buildScene(evaluate(composition, 0), composition);
+    const scene = buildScene(evaluate(composition, position), composition);
     queue.push({ scene, frame, wanted, resolve, reject });
     next();
   });
@@ -71,13 +71,14 @@ const pixelsFor = (
 export async function drawPicture(
   target: HTMLCanvasElement,
   composition: Composition,
-  zoom: number,
+  { zoom, position }: { zoom: number; position: number },
   wanted: () => boolean,
 ): Promise<boolean> {
   const { width, height } = target;
   // Pixels on dense screens are too small for anyone to see how smooth each one is.
   const samples = width > 120 ? 2 : 3;
-  const pixels = await pixelsFor(composition, { width, height, zoom, samples }, patient, wanted);
+  const frame = { width, height, zoom, samples };
+  const pixels = await pixelsFor(composition, position, frame, patient, wanted);
   if (!pixels || !wanted()) return false;
   target.getContext('2d')?.putImageData(new ImageData(pixels, width, height), 0, 0);
   return true;
@@ -156,7 +157,7 @@ export function glyph(name: FormKind | Pattern): Promise<string> {
   const made = (async () => {
     const frame = { width: GLYPH_PIXELS, height: GLYPH_PIXELS, zoom: 1, samples: 3 };
     // Controls depend on these, so they go before the studies.
-    const pixels = await pixelsFor(composition, frame, urgent, () => true);
+    const pixels = await pixelsFor(composition, 0, frame, urgent, () => true);
     const canvas = document.createElement('canvas');
     canvas.width = GLYPH_PIXELS;
     canvas.height = GLYPH_PIXELS;

@@ -106,6 +106,8 @@ uniform bool uClear;
 uniform bool uGrained;
 // Mirrors, repeats between the red and the blue print, and grain.
 uniform vec3 uFinish;
+// Cosine and sine of the turn of the whole picture, both over its zoom, and the zoom.
+uniform vec3 uCamera;
 
 // How far the print of the current color channel is shifted, in repeats.
 float slip = 0.0;
@@ -298,7 +300,7 @@ float phaseOf(int plate, vec2 q, float height) {
     case 4: return atan(q.y, q.x) / TAU * count - shift;
     case 5: return grade(plate, framed(q, count)) - shift;
     case 8: return grade(plate, length(q) / (1.0 + depth * cos(count * atan(q.y, q.x)))) - shift;
-    case 9: return (height * 0.5 + 0.5) * count - shift;
+    case 9: return height * 0.5 * count - shift;
     case 10: return count * 0.5 * (1.0 - rank(plate, q)) - shift;
     default: return depth * 0.5 * (1.0 - rank(plate, q)) - shift;
   }
@@ -421,7 +423,7 @@ vec4 inked(int plate, vec2 q, float height) {
     ? stripes(plate, q, height)
     : cells(plate, q);
   if (uPattern[plate] == 4 || uPattern[plate] == 14)
-    ink.a *= smoothstep(-0.5, 0.5, (length(q) * uPitch[plate] - uShape[plate].w) / uView.z);
+    ink.a *= smoothstep(-0.5, 0.5, (length(q) * uPitch[plate] - uShape[plate].w) * uCamera.z / uView.z);
   return ink;
 }
 
@@ -446,7 +448,8 @@ vec3 press(int blend, vec3 below, vec4 ink, vec3 cover) {
 }
 
 vec4 paint(vec2 p) {
-  vec2 at = uMirrored ? reflected(p) : p;
+  vec2 at = vec2(dot(p, uCamera.xy), p.y * uCamera.x - p.x * uCamera.y);
+  if (uMirrored) at = reflected(at);
   vec3 b = bend(at);
   vec3 sheet = uGround;
   vec3 cover = vec3(0.0);

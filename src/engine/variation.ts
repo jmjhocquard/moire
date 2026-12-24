@@ -1,5 +1,6 @@
 import { contrast } from './color';
 import type { Composition, Form, FormKind, Pattern, Plate } from './composition';
+import { armsFor, showInks } from './controls';
 import { normalize } from './normalize';
 import { createRandom, type Random } from './random';
 import { FIRST, WHOLE } from './studies';
@@ -63,17 +64,20 @@ function makeForm(random: Random, kind: FormKind, strength: number): Form {
 }
 
 /** The inks that thin lines and small dots can show on this ground. */
-function legible({ ground, inks }: Palette): string[] {
-  const clear = inks.filter((ink) => contrast(ink, ground) >= 1.8);
+function legible({ ground, inks }: Palette, least = 1.8): string[] {
+  const clear = inks.filter((ink) => contrast(ink, ground) >= least);
   return clear.length ? clear : inks;
 }
+
+const isPale = (color: string) => contrast(color, '#000000') > 8;
 
 /** Straight lines, one flat plate under one that follows the form, so only the moiré shows it. */
 function cloth(random: Random, palette: Palette): Partial<Composition> {
   const { ground } = palette;
-  const inks = legible(palette);
-  const kind = random.pick(['silk', 'silk', 'silk', 'lens', 'ripple'] as const);
-  const strength = { silk: 0.65, lens: 0.95, ripple: 0.5 }[kind];
+  // Half of each line is covered, so pale inks on a pale ground would wash out.
+  const inks = legible(palette, isPale(ground) ? 3 : 1.8);
+  const kind = random.pick(['silk', 'silk', 'silk', 'lens'] as const);
+  const strength = { silk: 0.65, lens: 0.95 }[kind];
   const pattern = kind === 'silk' ? random.pick(['lines', 'lines', 'rings'] as const) : 'lines';
   const pitch = random.range(12, 17, 0.5);
   const angle = random.range(-90, 90, 1);
@@ -131,7 +135,7 @@ function relief(random: Random, palette: Palette): Partial<Composition> {
 function countFor(pattern: Pattern, pitch: number): Partial<Plate> {
   const counts: Partial<Record<Pattern, number>> = {
     rays: 2400 / pitch,
-    spiral: 612 / pitch,
+    spiral: armsFor(pitch),
     frames: 4,
     chevrons: 9,
   };
@@ -190,14 +194,18 @@ function crossing(random: Random, { ground, inks }: Palette): Partial<Compositio
   const last = inks.length - 1;
   const pitch = pattern === 'rays' ? random.range(30, 42, 1) : random.range(18, 26, 1);
   const plate = { ...PLATE, pattern, weight: 50, follow: 100, ...countFor(pattern, pitch) };
-  // Reversing only gives clean colors between black and white. Other inks print over each other.
+  // Reversing only gives clean colors between black and white. Other inks mix where they cross.
+  const blend = isPale(ground) ? 'overprint' : 'light';
   const pair: Partial<Plate>[] =
     inks.length === 1
       ? [
           { inks: ['#ffffff'], blend: 'cover' },
           { inks: ['#ffffff'], blend: 'invert' },
         ]
-      : [{ inks: [inks[0] ?? ground] }, { inks: [inks[last] ?? ground] }];
+      : [
+          { inks: [inks[0] ?? ground], blend },
+          { inks: [inks[last] ?? ground], blend },
+        ];
   const dark = inks.length === 1 ? { ground: '#000000' } : {};
   return {
     ...dark,
@@ -221,8 +229,14 @@ function strata(random: Random, palette: Palette): Partial<Composition> {
   const solid = random.next() < 0.5;
   const inks = solid ? [...palette.inks, palette.ground] : legible(palette);
   const levels = kind === 'lattice' || kind === 'ripple' ? [10, 22] : [18, 44];
+  const form = makeForm(random, kind, 1);
+  // Centered, the level lines of a lattice are always the same target.
+  if (kind === 'lattice') {
+    form.x = random.range(180, 420, 1) * random.sign();
+    form.y = random.range(120, 300, 1) * random.sign();
+  }
   return {
-    form: makeForm(random, kind, 1),
+    form,
     a: {
       ...PLATE,
       ...SPECIAL,
@@ -248,7 +262,7 @@ function growth(random: Random, palette: Palette): Partial<Composition> {
   const labyrinth = pattern === 'labyrinth';
   return {
     form: makeForm(random, kind, 0.6),
-    a: {
+    a: showInks({
       ...PLATE,
       ...SPECIAL,
       pattern,
@@ -258,7 +272,7 @@ function growth(random: Random, palette: Palette): Partial<Composition> {
       weight: solid ? 100 : random.range(42, 58, 1),
       swell: solid || kind === 'flat' ? 0 : random.range(-30, 30, 1),
       inks: [...palette.inks, ...(solid ? [palette.ground] : [])].slice(0, 5),
-    },
+    }),
     b: HIDDEN,
   };
 }
@@ -291,6 +305,78 @@ function tiles(random: Random, palette: Palette): Partial<Composition> {
   };
 }
 
+/** Two or three halftone screens that mix where they cross, sometimes worn like a cheap print. */
+function screens(random: Random, palette: Palette): Partial<Composition> {
+  const inks = legible(palette);
+  const pale = isPale(palette.ground);
+  const kind = random.pick(['silk', 'ripple', 'lattice', 'well'] as const);
+  const count = inks.length > 2 ? random.pick([2, 3]) : 2;
+  const swell = random.range(36, 60, 1) * random.sign();
+  const plate = (i: number): Plate => ({
+    ...PLATE,
+    on: i < count,
+    pattern: 'dots',
+    pitch: i ? 100 : random.range(24, 38, 1),
+    angle: i ? 30 * i : 15,
+    weight: 62,
+    // One screen thins out where the next takes over.
+    swell: i % 2 ? -swell : swell,
+    inks: [inks[i % inks.length] as string],
+    blend: pale ? 'overprint' : 'light',
+  });
+  return {
+    form: makeForm(random, kind, 0.35),
+    a: plate(0),
+    b: plate(1),
+    c: plate(2),
+    finish: { ...WHOLE, grain: random.next() < 0.5 ? random.range(15, 45, 1) : 0 },
+  };
+}
+
+/** Solid petals around one center, packed tighter towards the middle or the edge. */
+function flower(random: Random, palette: Palette): Partial<Composition> {
+  const inks = [...palette.inks];
+  if (inks.length < 4) inks.push(palette.ground);
+  const form = { ...makeForm(random, random.pick(['twist', 'flat'] as const), 0.6), x: 0, y: 0 };
+  return {
+    form,
+    a: {
+      ...PLATE,
+      ...SPECIAL,
+      pattern: 'rosette',
+      pitch: random.range(26, 46, 1),
+      count: random.range(5, 14, 1),
+      depth: random.range(12, 34, 1),
+      grade: random.range(-40, 50, 1),
+      weight: 100,
+      inks,
+    },
+    b: HIDDEN,
+  };
+}
+
+/** White lines or rings with red, green and blue printed a little apart. */
+function prism(random: Random): Partial<Composition> {
+  const pattern = random.pick(['rings', 'lines', 'frames'] as const);
+  const kind = random.pick(['silk', 'lens', 'twist'] as const);
+  const pitch = random.range(28, 46, 1);
+  return {
+    ground: '#000000',
+    form: makeForm(random, kind, 0.6),
+    a: {
+      ...PLATE,
+      pattern,
+      pitch,
+      angle: random.range(-45, 45, 1),
+      weight: random.range(44, 54, 1),
+      inks: ['#ffffff'],
+      ...countFor(pattern, pitch),
+    },
+    b: HIDDEN,
+    finish: { ...WHOLE, split: random.range(30, 66, 1) },
+  };
+}
+
 /** One wedge of level lines or bands, mirrored around the center. */
 function window(random: Random, palette: Palette): Partial<Composition> {
   const made = (random.next() < 0.7 ? strata : bands)(random, palette);
@@ -313,10 +399,21 @@ export function compose(seed: number): Composition {
     strata,
     growth,
     tiles,
+    tiles,
+    screens,
+    flower,
+    prism,
     window,
   ]);
   const made = { ...FIRST.composition, seed, ground: palette.ground, ...recipe(random, palette) };
   return normalize(made, FIRST.composition);
+}
+
+/** Counts that belong together, such as petals or arms wound both ways, keep their difference. */
+function follow(plate: Plate, key: 'count' | 'depth', from: Plate, to: number): number {
+  const [was, own] = [from[key], plate[key]];
+  if (plate.pattern !== from.pattern) return own;
+  return Math.sign(own || 1) * (Math.abs(to) + Math.abs(own) - Math.abs(was));
 }
 
 /** The same idea, slightly displaced: every measure moves a little and the form may resettle. */
@@ -326,6 +423,10 @@ export function vary(source: Composition, seed: number): Composition {
   const { form, a, b, c } = source;
   // Nothing bends without a form, so the plates move instead. Rays must keep a common center.
   const free = form.kind === 'flat' && a.pattern !== 'rays' ? 1 : 0;
+  // Another symmetry would be another idea, and so would another number of sides.
+  const isFixed = a.pattern === 'frames' || a.pattern === 'crystal';
+  const count = isFixed ? a.count : Math.round(a.count * (1 + nudge(0.25)));
+  const depth = a.depth * (1 + nudge(0.3));
   const settled = form.kind === 'wave' || random.next() < 0.5 ? source.seed : seed;
   return normalize(
     {
@@ -345,13 +446,15 @@ export function vary(source: Composition, seed: number): Composition {
         pitch: a.pitch * (1 + nudge(0.25)),
         angle: Math.max(-90, Math.min(90, a.angle + nudge(18))),
         weight: a.weight > 95 ? a.weight : a.weight + nudge(12),
-        count: a.pattern === 'frames' ? a.count : a.count * (1 + nudge(0.25)),
-        depth: a.depth * (1 + nudge(0.3)),
+        count,
+        depth,
         x: a.x + nudge(60 * free),
         y: a.y + nudge(60 * free),
       },
       b: {
         ...b,
+        count: follow(b, 'count', a, count),
+        depth: follow(b, 'depth', a, depth),
         pitch: b.pitch + nudge(2 + 2 * free),
         angle: b.angle + nudge(2),
         x: b.x + nudge(60 * free),
@@ -359,6 +462,8 @@ export function vary(source: Composition, seed: number): Composition {
       },
       c: {
         ...c,
+        count: follow(c, 'count', a, count),
+        depth: follow(c, 'depth', a, depth),
         pitch: c.pitch + nudge(2 + 2 * free),
         angle: c.angle + nudge(2),
         x: c.x + nudge(60 * free),

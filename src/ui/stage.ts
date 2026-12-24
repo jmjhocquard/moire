@@ -3,7 +3,14 @@ import { drawSvg, traceSvg } from '../engine/export';
 import { paceOf, safePace, unfoldFrom } from '../engine/motion';
 import { centered, createRenderer, type Renderer } from '../engine/renderer';
 import { buildScene } from '../engine/resolve';
-import { evaluate, isAnimated, type Motion, positionAt, secondsAt } from '../engine/timeline';
+import {
+  evaluate,
+  isAnimated,
+  type Motion,
+  periodOf,
+  positionAt,
+  secondsAt,
+} from '../engine/timeline';
 import type { Playhead } from './playhead';
 
 const UNFOLD_MS = 900;
@@ -193,6 +200,17 @@ export function createStage(
     pace = safe * (isCalm() ? 0.5 : 1);
   }
 
+  /** Go on from where the playhead stands, and on the way back if that is where it was. */
+  function resume({ motion }: Composition, before: Composition | undefined) {
+    if (!motion) return;
+    const position = playhead.get();
+    if (Math.abs(positionAt(motion, seconds) - position) < 1e-6) return;
+    const was = before?.motion;
+    const isBack = was?.mode === 'pingpong' && (seconds / periodOf(was)) % 1 > 0.5;
+    const out = secondsAt(motion, position);
+    seconds = isBack && motion.mode === 'pingpong' ? periodOf(motion) - out : out;
+  }
+
   const seek = () => {
     if (moving || !composition?.motion) return;
     seconds = secondsAt(composition.motion, playhead.get());
@@ -303,8 +321,8 @@ export function createStage(
         const from = !animated && isQuick() ? unfoldFrom(next) : next.form.amount;
         unfold = from === next.form.amount ? undefined : { from, since: performance.now() };
       } else if (isCalm()) unfold = undefined;
+      resume(next, composition);
       composition = next;
-      if (next.motion) seconds = secondsAt(next.motion, playhead.get());
       // Measuring takes a while, so during a drag it waits for a pause.
       window.clearTimeout(measuring);
       if (animated && wasAnimated) measuring = window.setTimeout(setPace, 250);
@@ -316,7 +334,7 @@ export function createStage(
       full = atFullSpeed;
       if (composition) {
         moment = composition.moment;
-        if (composition.motion) seconds = secondsAt(composition.motion, playhead.get());
+        resume(composition, composition);
         setPace();
       }
       previous = performance.now();

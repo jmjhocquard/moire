@@ -165,8 +165,10 @@ function horizon(s: Scene, x: number, y: number, out: Bend): void {
   out.height = 1 - (2 * s.size) / near;
 }
 
-/** Folds the sheet into one wedge of a kaleidoscope. */
-export function reflect(s: Scene, x: number, y: number, out: Point): void {
+/** Where a point of the picture lies on the sheet, folded into one wedge if there are mirrors. */
+export function reflect(s: Scene, px: number, py: number, out: Point): void {
+  const x = (px * s.viewCos + py * s.viewSin) / s.zoom;
+  const y = (py * s.viewCos - px * s.viewSin) / s.zoom;
   out.x = x;
   out.y = y;
   if (s.mirror === 0) return;
@@ -264,7 +266,8 @@ export function phaseOf(plate: ScenePlate, x: number, y: number, height: number)
     case 8:
       return grade(plate, hypot(x, y) / (1 + depth * cos(count * Math.atan2(y, x)))) - shift;
     case 9:
-      return (height * 0.5 + 0.5) * count - shift;
+      // Level ground lies in the middle of a level, never on the border between two.
+      return height * 0.5 * count - shift;
     case 10:
       return count * 0.5 * (1 - rank(plate, x, y)) - shift;
     default:

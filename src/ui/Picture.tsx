@@ -7,6 +7,8 @@ interface PictureProps {
   width: number;
   height: number;
   zoom?: number;
+  /** Where in its motion an animated artwork is shown, from 0 to 1. */
+  position?: number;
 }
 
 /** Calls back once when an element is on screen, or about to scroll there. */
@@ -24,7 +26,7 @@ function whenNear(element: Element, act: () => void): () => void {
 }
 
 /** A small, still rendering of a composition, drawn once it comes into view. */
-export function Picture({ composition, width, height, zoom = 1 }: PictureProps) {
+export function Picture({ composition, width, height, zoom = 1, position = 0 }: PictureProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ratio = Math.min(2, window.devicePixelRatio || 1);
   const across = Math.round(width * ratio);
@@ -36,7 +38,7 @@ export function Picture({ composition, width, height, zoom = 1 }: PictureProps) 
     delete target.dataset.drawn;
     let current = true;
     const leave = whenNear(target, () => {
-      drawPicture(target, composition, zoom, () => current).then((drawn) => {
+      drawPicture(target, composition, { zoom, position }, () => current).then((drawn) => {
         if (drawn) target.dataset.drawn = 'true';
       }, console.error);
     });
@@ -44,7 +46,7 @@ export function Picture({ composition, width, height, zoom = 1 }: PictureProps) 
       current = false;
       leave();
     };
-  }, [composition, zoom, across, down]);
+  }, [composition, zoom, position, across, down]);
   return (
     <canvas
       ref={canvas}

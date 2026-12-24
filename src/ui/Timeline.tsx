@@ -24,6 +24,8 @@ import {
   kindOf,
   localTime,
   MAX_CYCLES,
+  MAX_KEYS,
+  MAX_TRACKS,
   MODES,
   type Mode,
   type Motion,
@@ -638,7 +640,9 @@ export function MotionMenu(props: Pick<TimelineProps, 'studio' | 'onMessage' | '
                 onClick={() => {
                   const motion = presetFor(preset, composition);
                   if (motion) use(preset.name, motion);
-                  else onMessage(`${preset.name} has nothing to move in this artwork.`);
+                  else if (preset.make(composition, 1).length === 0)
+                    onMessage(`${preset.name} has nothing to move in this artwork.`);
+                  else onMessage(`${preset.name} would flash in this artwork, however slow.`);
                 }}
               >
                 <strong>{preset.name}</strong>
@@ -683,6 +687,7 @@ function AddTrack({ studio, onSelect }: Pick<TimelineProps, 'studio' | 'onSelect
   const free = pathsOf(composition).filter(
     (path) => !composition.motion?.tracks.some((track) => track.path === path),
   );
+  const isFull = (composition.motion?.tracks.length ?? 0) >= MAX_TRACKS;
   const [open, setOpen] = useState(false);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -700,7 +705,8 @@ function AddTrack({ studio, onSelect }: Pick<TimelineProps, 'studio' | 'onSelect
         >
           <Popover.Popup className="popup menu">
             <Popover.Title className="popup-title">What should move?</Popover.Title>
-            {free.map((path) => (
+            {isFull && <p className="hint">Up to {MAX_TRACKS} settings can move at once.</p>}
+            {(isFull ? [] : free).map((path) => (
               <button
                 type="button"
                 key={path}
@@ -746,6 +752,7 @@ export function Timeline(props: TimelineProps) {
   }
 
   const canKey = chosen && !chosen.wave && applies(chosen, composition);
+  const isFull = chosen && chosen.keys.length >= MAX_KEYS;
   return (
     <section className="timeline" aria-label="Timeline">
       <div className="timeline-tools">
@@ -792,6 +799,10 @@ export function Timeline(props: TimelineProps) {
             if (!chosen) return;
             const position = playhead.get();
             const near = keyAt(chosen, position);
+            if (!near && isFull) {
+              onMessage(`A setting takes up to ${MAX_KEYS} keys.`);
+              return;
+            }
             if (!near) {
               editWhole(`add ${chosen.path}`, (now) => toggleKeys(now, [chosen.path], position));
             }
@@ -819,13 +830,19 @@ export function Timeline(props: TimelineProps) {
       )}
       {jump && (
         <p className="warning">
-          {pathName(jump.path, composition)} jumps where the loop starts over.
+          {pathName(jump.path, composition)} jumps where{' '}
+          {jump.offset ? 'it starts over, because it runs ahead' : 'the loop starts over'}.
           <button
             type="button"
             className="link"
-            onClick={() => editMotion('mode', (now) => ({ ...now, mode: 'pingpong' }))}
+            onClick={() =>
+              editMotion('mode', (now) => ({
+                ...withTrack(now, jump.path, (track) => ({ ...track, offset: 0 })),
+                mode: now.mode === 'loop' ? 'pingpong' : now.mode,
+              }))
+            }
           >
-            Go back and forth instead
+            {motion.mode === 'loop' ? 'Go back and forth instead' : 'Do not run ahead'}
           </button>
         </p>
       )}

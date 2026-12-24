@@ -28,7 +28,7 @@ const BASE: Composition = {
   a: PLATE,
   b: { ...PLATE, pitch: 105, angle: 3 },
   c: { ...PLATE, on: false, pitch: 100 },
-  finish: { mirror: 0, split: 0, grain: 0 },
+  finish: { mirror: 0, split: 0, grain: 0, zoom: 100, turn: 0 },
   moment: 0,
   motion: null,
 };

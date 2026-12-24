@@ -11,6 +11,11 @@ const MIN_TILE = 160;
 const MAX_TILE = 2048;
 const TILE_MS = 150;
 const PICTURE_SAMPLES = 4;
+/**
+ * Sides are multiples of 16. Graphics cards shade pixels in pairs, so tiles of odd sizes would make
+ * the picture depend on how fast it was drawn.
+ */
+const whole = (side: number) => Math.ceil(side / 16) * 16;
 
 let worker: Worker | undefined;
 let requests = 0;
@@ -42,7 +47,8 @@ export function traceSvg(
       if (data.id === id) settle(() => resolve(data.svg));
     };
     const fail = (event: ErrorEvent) => {
-      worker = undefined;
+      active.terminate();
+      if (worker === active) worker = undefined;
       settle(() => reject(new Error(event.message || 'Tracing failed')));
     };
     active.addEventListener('message', receive);
@@ -113,7 +119,7 @@ export function createPainter(
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('Canvas is not available');
 
-  const most = Math.min(MAX_TILE, Math.max(width, height));
+  const most = whole(Math.min(MAX_TILE, Math.max(width, height)));
   const tile = document.createElement('canvas');
   tile.width = most;
   tile.height = most;
@@ -146,7 +152,7 @@ export function createPainter(
       // Nothing else reaches the screen during a tile, so a slow machine gets smaller ones.
       const spent = (performance.now() - started) / Math.ceil(width / side);
       const next = side * Math.min(3, Math.sqrt(TILE_MS / spent));
-      side = Math.round(Math.min(most, Math.max(MIN_TILE, next)));
+      side = whole(Math.min(most, Math.max(MIN_TILE, next)));
     }
   }
 

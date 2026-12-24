@@ -1,4 +1,5 @@
-import type { Composition } from './composition';
+import { toRgb } from './color';
+import { type Composition, PLATE_IDS } from './composition';
 import { createPainter, type Painter } from './export';
 import { frameAt, framesOf } from './motion';
 import type { Motion } from './timeline';
@@ -51,6 +52,24 @@ export function filmSize(longest: number, ratio: number): { width: number; heigh
   };
 }
 
+/** The most bytes that a browser can be expected to hold while it makes a file. */
+const MOST_BYTES = { video: 1e9, gif: 1e9, png: 4e9 };
+
+/** Why a file cannot be made, or null if nothing speaks against it. */
+export function filmProblem(request: FilmRequest): string | null {
+  const { composition, format, width, height, fps, repeats } = request;
+  const { frames } = FILM_LIMITS[format];
+  const { all } = filmFrames(composition, format, fps, repeats);
+  if (all > frames) {
+    return `That is ${all} frames, and this format takes up to ${frames}. Use fewer a second, or a shorter motion.`;
+  }
+  const isVideo = format === 'mp4' || format === 'webm';
+  // A lossless frame of this artwork takes a third of a byte to two thirds for each pixel.
+  const bytes = isVideo ? (bitrateFor(request) / 8) * (all / fps) : all * width * height * 0.45;
+  if (bytes <= MOST_BYTES[isVideo ? 'video' : format]) return null;
+  return `That would be about ${(bytes / 1e9).toFixed(1)} GB, more than a browser can hold. Use a smaller size${isVideo ? ', a lower quality' : ''} or a shorter motion.`;
+}
+
 /** How many different frames there are, and how many the file will hold. */
 export function filmFrames({ motion }: Composition, format: FilmFormat, fps: number, repeats = 1) {
   const once = motion ? framesOf(motion as Motion, fps) : 1;
@@ -91,28 +110,36 @@ interface Job extends FilmRequest {
 const drawFrame = ({ composition, fps, painter, signal }: Job, i: number) =>
   painter.draw(frameAt(composition, i, fps), composition, signal);
 
-/** Top-down RGBA as the planes that video codecs expect, in the colors of BT.709. */
+/** Black and gray in 65536ths, with half a step for rounding. */
+const Y_ZERO = (16 << 16) + 32768;
+const C_ZERO = (128 << 16) + 32768;
+
+/**
+ * Top-down RGBA as the planes that video codecs expect, in the colors of BT.709. In whole numbers,
+ * because this runs for every pixel of every frame. Each pair of rows shares its color.
+ */
 export function toI420(rgba: Uint8ClampedArray, width: number, height: number) {
   const out = new Uint8Array((width * height * 3) / 2);
   const u = width * height;
   const v = u + u / 4;
   for (let y = 0; y < height; y += 2) {
     for (let x = 0; x < width; x += 2) {
-      let cb = 0;
-      let cr = 0;
+      let red = 0;
+      let green = 0;
+      let blue = 0;
       for (let k = 0; k < 4; k++) {
         const at = (y + (k >> 1)) * width + x + (k & 1);
         const r = rgba[at * 4] as number;
         const g = rgba[at * 4 + 1] as number;
         const b = rgba[at * 4 + 2] as number;
-        const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        out[at] = Math.round(16 + (luma * 219) / 255);
-        cb += (b - luma) / 1.8556;
-        cr += (r - luma) / 1.5748;
+        out[at] = (11966 * r + 40254 * g + 4064 * b + Y_ZERO) >> 16;
+        red += r;
+        green += g;
+        blue += b;
       }
       const pair = ((y / 2) * width) / 2 + x / 2;
-      out[u + pair] = Math.round(128 + ((cb / 4) * 224) / 255);
-      out[v + pair] = Math.round(128 + ((cr / 4) * 224) / 255);
+      out[u + pair] = (-1649 * red - 5547 * green + 7196 * blue + C_ZERO) >> 16;
+      out[v + pair] = (7196 * red - 6536 * green - 660 * blue + C_ZERO) >> 16;
     }
   }
   return out;
@@ -208,17 +235,38 @@ function opaque(pixels: Uint8ClampedArray): Uint8ClampedArray {
   return kept.subarray(0, end);
 }
 
+const PALETTE_FRAMES = 8;
+
+/** The inks of every frame, so that a color which only shows for a moment has its place too. */
+function printedColors({ composition, fps, clear, width, height }: Job, once: number) {
+  const colors: number[] = [];
+  for (let i = 0; i < once; i++) {
+    const shown = frameAt(composition, i, fps);
+    const inks = PLATE_IDS.flatMap((id) => (shown[id].on ? shown[id].inks : []));
+    for (const color of clear ? inks : [shown.ground, ...inks]) {
+      colors.push(...toRgb(color).map((part) => Math.round(part * 255)), 255);
+    }
+  }
+  // As many pixels as one frame has, so that they weigh as much.
+  const times = Math.max(1, Math.floor((width * height * 4) / colors.length));
+  const all = new Uint8ClampedArray(colors.length * times);
+  for (let i = 0; i < times; i++) all.set(colors, i * colors.length);
+  return all;
+}
+
 async function gif(job: Job): Promise<Blob> {
   const { width, height, fps, clear, repeats, painter, signal, onProgress } = job;
   const { applyPalette, GIFEncoder, quantize } = await import('gifenc');
   const { once } = filmFrames(job.composition, 'gif', fps);
   // One palette for all frames. A palette for each would make flat colors flicker.
-  const looks = [...new Set([0, 0.2, 0.4, 0.6, 0.8].map((share) => Math.floor(share * once)))];
+  // It looks at frames in uneven steps, which no wave can stay in time with.
+  const looks = Array.from({ length: PALETTE_FRAMES }, (_, i) => (i * 0.618034) % 1);
   const samples: Uint8ClampedArray[] = [];
-  for (const i of looks) {
+  for (const i of new Set(looks.map((share) => Math.floor(share * once)))) {
     await drawFrame(job, i);
     samples.push(opaque(pixelsOf(painter)));
   }
+  samples.push(printedColors(job, once));
   const sample = new Uint8ClampedArray(samples.reduce((sum, { length }) => sum + length, 0));
   let filled = 0;
   for (const part of samples) {
@@ -274,12 +322,20 @@ async function pictures(job: Job): Promise<Blob> {
     }
   }
   // Read by hand, because a browser that collects the stream itself hides why it failed.
-  const parts: Uint8Array<ArrayBuffer>[] = [];
+  // Browsers can move a blob out of memory, so the pieces become one every few megabytes.
+  const blobs: Blob[] = [];
+  let parts: Uint8Array<ArrayBuffer>[] = [];
+  let held = 0;
   const reader = makeZip(frames()).getReader();
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
     parts.push(next.value as Uint8Array<ArrayBuffer>);
+    held += next.value.length;
+    if (held < 16e6) continue;
+    blobs.push(new Blob(parts));
+    parts = [];
+    held = 0;
   }
-  return new Blob(parts, { type: 'application/zip' });
+  return new Blob([...blobs, ...parts], { type: 'application/zip' });
 }
 
 /** Make an animation. It stops at `signal` and then throws the reason. */
@@ -288,17 +344,17 @@ export async function film(
   onProgress: Progress,
   signal: AbortSignal,
 ): Promise<Blob> {
-  const { width, height, clear, format, composition, fps, repeats } = request;
-  const { frames } = FILM_LIMITS[format];
-  const { all } = filmFrames(composition, format, fps, repeats);
-  if (all > frames) {
-    throw new FilmError(`That is ${all} frames, and this format takes ${frames}. Make it shorter.`);
-  }
+  const { width, height, clear, format } = request;
+  const problem = filmProblem(request);
+  if (problem) throw new FilmError(problem);
   const painter = createPainter(width, height, { samples: SAMPLES, clear });
   try {
     const job: Job = { ...request, painter, signal, onProgress };
-    if (format === 'gif') return await gif(job);
-    return format === 'png' ? await pictures(job) : await video(job);
+    const make = format === 'gif' ? gif : format === 'png' ? pictures : video;
+    const blob = await make(job);
+    // Finishing a long file takes a while, and it can be canceled until the end.
+    signal.throwIfAborted();
+    return blob;
   } finally {
     painter.dispose();
   }

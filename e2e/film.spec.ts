@@ -315,6 +315,18 @@ test('a film can be stopped, and one that is too long is refused', async ({ page
         (error: Error) => results.push(`${error.name} after ${calls}`),
       );
     }
+    const late = new AbortController();
+    const short = { ...composition, motion: { ...composition.motion, duration: 1 } };
+    await e
+      .film(
+        { ...common, composition: short, format: 'gif', fps: 10, clear: false },
+        (share) => share === 1 && late.abort(),
+        late.signal,
+      )
+      .then(
+        () => results.push('saved after all'),
+        () => results.push('canceled at the end'),
+      );
     const long = { ...common, format: 'gif' as const, fps: 50, clear: false };
     await e
       .film(long, () => {}, new AbortController().signal)
@@ -326,6 +338,43 @@ test('a film can be stopped, and one that is too long is refused', async ({ page
   expect(outcome).toEqual([
     'AbortError after 3',
     'AbortError after 3',
-    'That is 3000 frames, and this format takes 900. Make it shorter.',
+    'canceled at the end',
+    'That is 3000 frames, and this format takes up to 900. Use fewer a second, or a shorter motion.',
   ]);
+});
+
+test('a GIF keeps a color that only shows for a moment', async ({ page }) => {
+  await openEngine(page);
+  const reddest = await page.evaluate(async () => {
+    const e = window.engine;
+    const base = e.STUDIES[0]?.composition;
+    if (!base) throw new Error('No study');
+    const found: number[] = [];
+    for (const cycles of [4, 5, 10]) {
+      const wave = { shape: 'sine' as const, low: '#101010', high: '#ff2000', cycles };
+      const tracks = [{ path: 'ground', on: true, offset: 0, keys: [], wave }];
+      const composition = {
+        ...base,
+        a: { ...base.a, weight: 5, inks: ['#ffffff'] },
+        motion: { ...e.EMPTY, duration: 6, tracks },
+      };
+      const request = { composition, format: 'gif' as const, width: 64, height: 48 };
+      const blob = await e.film(
+        { ...request, fps: 10, repeats: 0, quality: 'high', clear: false },
+        () => {},
+        new AbortController().signal,
+      );
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      // The table of colors follows the first thirteen bytes.
+      const count = 2 << ((bytes[10] as number) & 7);
+      let most = 0;
+      for (let i = 0; i < count; i++) {
+        const [r, g, b] = bytes.subarray(13 + i * 3, 16 + i * 3) as unknown as number[];
+        if ((g as number) < 60 && (b as number) < 30) most = Math.max(most, r as number);
+      }
+      found.push(most);
+    }
+    return found;
+  });
+  for (const red of reddest) expect(red).toBeGreaterThan(235);
 });

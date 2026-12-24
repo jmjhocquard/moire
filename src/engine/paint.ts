@@ -33,7 +33,9 @@ export function inkOn(scene: Scene, plate: ScenePlate, point: Point, height: num
   }
   const phase = phaseOf(plate, point.x, point.y, height);
   const nearest = Math.round(phase);
-  return Math.abs(phase - nearest) < weightAt(plate, height) / 2 ? inkOf(nearest, height) : -1;
+  const weight = weightAt(plate, height);
+  const isInked = weight === 1 || Math.abs(phase - nearest) < weight / 2;
+  return isInked ? inkOf(nearest, height) : -1;
 }
 
 /** Side of a speck of bare paper, in units. */

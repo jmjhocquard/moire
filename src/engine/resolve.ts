@@ -81,6 +81,10 @@ export interface Scene {
   /** Turns a height into a position along the inks: `toneBase + toneScale * height`. */
   toneBase: number;
   toneScale: number;
+  /** Turns and scales a point of the picture to where it lies on the sheet. */
+  zoom: number;
+  viewCos: number;
+  viewSin: number;
   /** Mirrors through the center, or 0. */
   mirror: number;
   /** Repeats between the red and the blue print. */
@@ -306,6 +310,7 @@ export function buildScene(composition: Composition, rest: Composition = composi
   const { form, a, finish, moment } = composition;
   const time = (moment % 1000) * TURN;
   const angle = (form.turn * Math.PI) / 180;
+  const view = (finish.turn * Math.PI) / 180;
   const bodies = new Float32Array(MAX_BODIES * 3);
   const sines = new Float32Array(SINES * 4);
   const bodyCount = placeBodies(composition, rest, bodies, time);
@@ -337,6 +342,9 @@ export function buildScene(composition: Composition, rest: Composition = composi
     sines,
     toneBase,
     toneScale,
+    zoom: finish.zoom / 100,
+    viewCos: Math.cos(view),
+    viewSin: Math.sin(view),
     mirror: finish.mirror,
     split: finish.split / 100,
     grain: finish.grain / 100,

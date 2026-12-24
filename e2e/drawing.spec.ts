@@ -28,7 +28,7 @@ for (const { pattern, items } of matrix) {
     page,
   }) => {
     const plate = { phase: 30, grade: 60, tone: 'form' as const, inks: ['#d02020', '#2040d0'] };
-    const finish = { mirror: 5, split: 60, grain: 40 };
+    const finish = { mirror: 5, split: 60, grain: 40, zoom: 140, turn: 25 };
     // Finer levels than the pixels would measure the sampling instead.
     if (pattern === 'contours') for (const item of items) item.a = { count: 8 };
     items.push(
@@ -113,3 +113,35 @@ for (const { pattern, items } of matrix) {
     }
   });
 }
+
+test('level ground has one color, on screen and in a file, for any number of levels', async ({
+  page,
+}) => {
+  await openEngine(page);
+  const results = await page.evaluate(() => {
+    const e = window.engine;
+    const base = e.STUDIES.find(({ id }) => id === 'agate')?.composition;
+    if (!base) throw new Error('No study');
+    const canvas = document.createElement('canvas');
+    canvas.width = 80;
+    canvas.height = 80;
+    const renderer = e.createRenderer(canvas, false);
+    const gl = canvas.getContext('webgl2');
+    if (!renderer || !gl) throw new Error('No WebGL 2');
+    return [22, 23, 24, 25, 27].flatMap((count) =>
+      [50, 100].map((weight) => {
+        const form = { ...base.form, kind: 'lens' as const, amount: 80, size: 200, detail: 1 };
+        const plate = { ...base.a, count, weight };
+        const scene = e.buildScene({ ...base, form: { ...form, x: 0, y: 0 }, a: plate });
+        renderer.draw(scene, e.centered(80, 80, 3));
+        const drawn = new Uint8Array(4);
+        // A corner, far away from the lens.
+        gl.readPixels(3, 76, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, drawn);
+        const wanted = e.paint(scene, -460, -460).map((part) => Math.round(part * 255));
+        const gap = Math.max(...wanted.map((part, i) => Math.abs(part - (drawn[i] as number))));
+        return { name: `${count} levels, ${weight}%`, gap };
+      }),
+    );
+  });
+  for (const { name, gap } of results) expect.soft(gap, name).toBeLessThan(3);
+});

@@ -28,7 +28,7 @@ const PLATE: Plate = {
   tone: 'turns',
   blend: 'cover',
 };
-export const WHOLE: Finish = { mirror: 0, split: 0, grain: 0 };
+export const WHOLE: Finish = { mirror: 0, split: 0, grain: 0, zoom: 100, turn: 0 };
 const BACK: Plate = { ...PLATE, pitch: 100, on: false };
 
 function study(
@@ -396,10 +396,10 @@ export const STUDIES: Study[] = [
     { kind: 'flat' },
     {
       pattern: 'crystal',
-      pitch: 62,
+      pitch: 104,
       count: 6,
       depth: 2,
-      weight: 46,
+      weight: 40,
       inks: ['#7fd8ff'],
       blend: 'light',
     },
@@ -407,7 +407,7 @@ export const STUDIES: Study[] = [
       pattern: 'crystal',
       count: 6,
       depth: 2,
-      weight: 46,
+      weight: 40,
       angle: 5,
       inks: ['#ff6fae'],
       blend: 'light',
@@ -419,14 +419,14 @@ export const STUDIES: Study[] = [
     '#eef5ea',
     7,
     { kind: 'flat' },
-    { pattern: 'rosette', pitch: 30, count: 11, depth: 14, weight: 26, inks: ['#00795c'] },
+    { pattern: 'rosette', pitch: 34, count: 11, depth: 14, weight: 22, inks: ['#009b6e'] },
     {
       pattern: 'rosette',
       pitch: 96,
       count: 12,
       depth: 14,
-      weight: 26,
-      inks: ['#b3126b'],
+      weight: 22,
+      inks: ['#f0147a'],
       blend: 'overprint',
     },
   ),
@@ -448,7 +448,7 @@ export const STUDIES: Study[] = [
   ),
   study(
     'Magnetic north',
-    'Needles that turn with the field beneath them.',
+    'Needles that lean with the height of the ground beneath them.',
     '#f2ede1',
     27,
     { kind: 'silk', amount: 18, size: 900, detail: 40 },
@@ -490,15 +490,15 @@ export const STUDIES: Study[] = [
     'Blocks pushed up from below by three waves.',
     '#fafafa',
     9,
-    { kind: 'lattice', amount: 60, size: 560, detail: 3 },
-    { pattern: 'cubes', pitch: 60, weight: 88, inks: ['#35d0ba', '#ffb400', '#d92027'] },
+    { kind: 'lattice', amount: 38, size: 620, detail: 3 },
+    { pattern: 'cubes', pitch: 64, weight: 100, inks: ['#35d0ba', '#ffb400', '#d92027'] },
   ),
   study(
     'Vanishing point',
     'A checkerboard floor and its ceiling meet far away.',
     '#fff6e9',
     7,
-    { kind: 'horizon', amount: 100, size: 190 },
+    { kind: 'horizon', amount: 100, size: 100 },
     {
       pattern: 'checks',
       pitch: 110,
@@ -522,14 +522,6 @@ export const STUDIES: Study[] = [
     },
   ),
   study(
-    'Downward',
-    'Tiles that shrink towards a center they never reach.',
-    '#f7f3e9',
-    7,
-    { kind: 'twist', amount: 30, size: 700, detail: 1 },
-    { pattern: 'tunnel', count: 32, weight: 100, inks: ['#1b1b1e', '#d8315b', '#1e1b4b'] },
-  ),
-  study(
     'Rose window',
     'One wedge of marble, mirrored sixteen times.',
     '#14062e',
@@ -539,7 +531,7 @@ export const STUDIES: Study[] = [
       pattern: 'contours',
       count: 26,
       weight: 100,
-      inks: ['#14062e', '#5a189a', '#ff4d6d', '#ffba49', '#20a4f3'],
+      inks: ['#ffba49', '#20a4f3', '#14062e', '#5a189a', '#ff4d6d'],
     },
     undefined,
     { finish: { mirror: 8 } },
@@ -649,8 +641,8 @@ export const STUDIES: Study[] = [
     '#ffffff',
     7,
     { kind: 'flat' },
-    { pattern: 'spiral', pitch: 26, count: 30, weight: 50, inks: ['#0047ff'], blend: 'overprint' },
-    { pattern: 'spiral', count: -30, weight: 50, inks: ['#ff5400'], blend: 'overprint' },
+    { pattern: 'spiral', pitch: 44, count: 28, weight: 50, inks: ['#00a7c4'], blend: 'overprint' },
+    { pattern: 'spiral', count: -28, weight: 50, inks: ['#ff4d2e'], blend: 'overprint' },
   ),
   study(
     'Free fall',
@@ -674,7 +666,7 @@ export const STUDIES: Study[] = [
   ),
   study(
     'Lodestone',
-    'Needles turn to face a magnet that nobody sees.',
+    'A whirl wanders beneath the needles, and they lean as it passes.',
     '#f0ebdd',
     7,
     { kind: 'twist', amount: 42, size: 760, detail: 1 },
@@ -700,27 +692,30 @@ export const STUDIES: Study[] = [
       pattern: 'contours',
       count: 18,
       weight: 100,
-      inks: ['#fff3dc', '#e63946', '#1d3557', '#f4a261', '#2a9d8f'],
+      inks: ['#2a9d8f', '#fff3dc', '#e63946', '#1d3557', '#f4a261'],
     },
     undefined,
-    { finish: { mirror: 5 }, motion: motion(20, [wave('moment', 0, 0.1)]) },
+    {
+      finish: { mirror: 5 },
+      motion: motion(30, [wave('moment', 0, 0.1), wave('form.turn', -8, 8, 'sine', 0.25)]),
+    },
   ),
   study(
     'Origami',
     'A flat checkerboard folds, rests and lies down again.',
-    '#fbf3e4',
-    11,
-    { kind: 'fold', amount: 78, size: 130, detail: 3, turn: 18 },
+    '#0b1f3a',
+    5,
+    { kind: 'fold', amount: 78, size: 130, detail: 4, turn: -28 },
     {
       pattern: 'checks',
       pitch: 100,
       weight: 100,
-      inks: ['#1a1a2e', '#e94560', '#f5b700'],
+      inks: ['#1f5f8b', '#5cc8c2', '#fdf6e3'],
       tone: 'form',
     },
     undefined,
     {
-      motion: motion(14, [
+      motion: motion(22, [
         keys(
           'form.amount',
           [
@@ -739,9 +734,9 @@ export const STUDIES: Study[] = [
     '#ffffff',
     7,
     { kind: 'flat' },
-    { pitch: 17, angle: 90, weight: 50, inks: ['#ff3d2e'], blend: 'overprint' },
-    { weight: 50, pitch: 104, inks: ['#0047d9'], blend: 'overprint' },
-    { motion: motion(10, [wave('b.angle', -7, 7)]) },
+    { pitch: 24, angle: 90, weight: 50, inks: ['#ff4b33'], blend: 'overprint' },
+    { weight: 50, pitch: 104, inks: ['#00a2d3'], blend: 'overprint' },
+    { motion: motion(12, [wave('b.angle', -7, 7), wave('b.pitch', 101, 107, 'sine', 0.25)]) },
   ),
   study(
     'Breathing room',
@@ -769,7 +764,7 @@ export const STUDIES: Study[] = [
   study(
     'Last light',
     'A sun behind level lines goes down, and the sky with it.',
-    '#ffd9a0',
+    '#ffbe5c',
     31,
     { kind: 'lens', amount: 76, size: 400, detail: 1, turn: -90 },
     {
@@ -777,14 +772,19 @@ export const STUDIES: Study[] = [
       pitch: 42,
       weight: 62,
       swell: -30,
-      inks: ['#7a1f3d', '#e4572e', '#fff3c4'],
+      inks: ['#7a1f3d', '#e4572e', '#fffbea'],
       tone: 'form',
     },
     undefined,
     {
       motion: motion(40, [
         wave('form.y', -60, 340),
-        wave('ground', '#ffd9a0', '#1b1036'),
+        keys('ground', [
+          [0, '#ffbe5c'],
+          [0.25, '#6d2a5c'],
+          [0.5, '#1b1036'],
+          [0.75, '#6d2a5c'],
+        ]),
         wave('a.ink.0', '#7a1f3d', '#4b3aa8'),
         wave('a.ink.1', '#e4572e', '#c23b6b'),
       ]),

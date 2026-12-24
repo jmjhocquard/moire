@@ -50,6 +50,8 @@ type Action =
 
 const HISTORY = 100;
 const GESTURE_MS = 900;
+/** Browsers refuse more than some hundred changes of the address in half a minute. */
+const ADDRESS_MS = 400;
 
 const fromStudy = (study: Study): Entry => ({
   composition: study.composition,
@@ -184,15 +186,21 @@ export function useStudio({ playhead, live, onHold }: StudioOptions) {
   const dispatch = useCallback((action: Action) => send({ action, live: live() }), [live]);
 
   // Keep the address current, so reloading, bookmarking and sharing all bring the artwork back.
+  // A single change is written at once, because it is too late once the page is left. Browsers limit
+  // how often that may happen, so a series of changes waits for a pause.
+  const written = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
-    const write = () => window.history.replaceState(null, '', `#${addressOf(composition)}`);
-    const timer = setTimeout(write, 400);
-    // Leaving or reloading right after a change must not lose it.
-    window.addEventListener('pagehide', write);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('pagehide', write);
+    const write = () => {
+      written.current = performance.now();
+      window.history.replaceState(null, '', `#${addressOf(composition)}`);
     };
+    const since = performance.now() - written.current;
+    if (since > ADDRESS_MS) {
+      write();
+      return;
+    }
+    const timer = setTimeout(write, ADDRESS_MS - since);
+    return () => clearTimeout(timer);
   }, [composition]);
 
   useEffect(() => {

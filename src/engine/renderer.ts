@@ -62,6 +62,22 @@ const MAX_PROGRAMS = 24;
 const STAND_IN_SAMPLES = 2;
 const PICTURE_SAMPLES = 4;
 
+/** Wait without holding up the page. */
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => {
+    if (!document.hidden) {
+      setTimeout(resolve, ms);
+      return;
+    }
+    // Timers in a hidden tab fire once a second or less, which would all but stop an export.
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+
 /**
  * Returns null when the browser has no WebGL 2. With `specialize`, each kind of scene gets its own
  * faster shader. Without it, one shader draws everything, which suits many small pictures. `clear`
@@ -191,6 +207,8 @@ export function createRenderer(
     gl.uniform1i(at('uGrained'), Number(scene.grain > 0));
     gl.uniform1i(at('uClear'), Number(clear));
     gl.uniform3f(at('uFinish'), scene.mirror, scene.split, scene.grain);
+    const { zoom, viewCos, viewSin } = scene;
+    gl.uniform3f(at('uCamera'), viewCos / zoom, viewSin / zoom, zoom);
     gl.uniform1i(at('uPlateCount'), plates.length);
     if (plates.length) {
       gl.uniform1iv(
@@ -244,7 +262,7 @@ export function createRenderer(
     if (!fence) return;
     gl.flush();
     while (!gl.isContextLost()) {
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await pause(1);
       const state = gl.clientWaitSync(fence, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
       if (state === gl.ALREADY_SIGNALED || state === gl.CONDITION_SATISFIED) break;
       if (state === gl.WAIT_FAILED) break;
@@ -319,7 +337,7 @@ export function createRenderer(
     },
     async prepare(scene, samples, wanted = () => true) {
       while (!isReady(fixed(scene, samples), false) && wanted()) {
-        await new Promise((resolve) => setTimeout(resolve, 8));
+        await pause(8);
       }
     },
     finished,

@@ -9,6 +9,7 @@ import {
   type FilmQuality,
   type FilmRequest,
   filmFrames,
+  filmProblem,
   filmSize,
 } from '../engine/film';
 import { FLASH_LIMIT, flashRate, PRESETS, presetFor } from '../engine/motion';
@@ -16,7 +17,7 @@ import { isAnimated } from '../engine/timeline';
 import { Choice } from './Choice';
 import { NumberInput } from './NumberInput';
 import { Picture } from './Picture';
-import { useShown } from './playhead';
+import { usePosition, useShown } from './playhead';
 import type { Studio } from './useStudio';
 
 const SHAPES = [
@@ -108,6 +109,7 @@ function CancelButton({ save }: { save: SaveActions }) {
 
 function StillPanel({ studio, save }: PanelProps) {
   const composition = useShown(studio);
+  const position = usePosition(studio);
   const [shape, setShape] = useKept<Shape>('shape', 'screen');
   const [size, setSize] = useKept<PngSize>('size', 3000);
   const [ground, setGround] = useKept<'filled' | 'clear'>('ground', 'filled');
@@ -117,7 +119,12 @@ function StillPanel({ studio, save }: PanelProps) {
   return (
     <>
       <div className="save-preview" style={{ height: PREVIEW }}>
-        <Picture key={ratio} composition={composition} {...pixelsFor(PREVIEW, ratio)} />
+        <Picture
+          key={ratio}
+          composition={studio.composition}
+          position={position}
+          {...pixelsFor(PREVIEW, ratio)}
+        />
         <p>
           {pixels.width} × {pixels.height}
           <span>pixels as PNG</span>
@@ -164,7 +171,10 @@ function StillPanel({ studio, save }: PanelProps) {
       {(ground === 'clear' || composition.finish.grain > 0) && (
         <p className="hint">
           {ground === 'clear' && 'An SVG keeps its background. '}
-          {composition.finish.grain > 0 && 'An SVG leaves the grain out.'}
+          {composition.finish.grain > 0 &&
+            (canClear()
+              ? 'An SVG leaves the grain out.'
+              : 'Without WebGL 2, this browser leaves the grain out of every file.')}
         </p>
       )}
     </>
@@ -217,8 +227,9 @@ function FilmPanel({ studio, save }: PanelProps) {
   const works = useSupport(format, width, height, fps);
   const times = format === 'gif' ? repeats.gif : isVideo ? repeats.video : 1;
   const { all, once } = filmFrames(composition, format, fps, times);
-  const tooLong = all > limits.frames;
   const clear = limits.clear && canClear() && ground === 'clear';
+  const request = { format, width, height, fps, repeats: times, quality, clear };
+  const problem = filmProblem({ ...request, composition });
   const flashes = flashRate(composition) > FLASH_LIMIT;
 
   if (!isAnimated(composition)) {
@@ -291,11 +302,10 @@ function FilmPanel({ studio, save }: PanelProps) {
         {width} × {height}, {(once / fps).toFixed(1)} s{all > once && ` × ${all / once}`}, {all}{' '}
         frames
       </p>
-      {tooLong && (
-        <p className="hint">
-          This format takes up to {limits.frames} frames. Use fewer a second, or a shorter motion.
-        </p>
+      {composition.finish.grain > 0 && !canClear() && (
+        <p className="hint">Without WebGL 2, this browser leaves the grain out of every file.</p>
       )}
+      {problem && <p className="hint">{problem}</p>}
       {works === false && (
         <p className="hint">
           This browser cannot make {FORMAT_NAMES[format]} at this size. Try a smaller one, or
@@ -315,10 +325,8 @@ function FilmPanel({ studio, save }: PanelProps) {
           <button
             type="button"
             className="button solid"
-            disabled={tooLong || !works}
-            onClick={() =>
-              save.saveFilm({ format, width, height, fps, repeats: times, quality, clear })
-            }
+            disabled={problem !== null || !works}
+            onClick={() => save.saveFilm(request)}
           >
             <Clapperboard aria-hidden="true" />
             Save {FORMAT_NAMES[format]}
