@@ -159,16 +159,30 @@ describe('fringe spacing', () => {
 describe('motion', () => {
   const artworks = [...STUDIES.map(({ composition }) => composition), ...SEEDS.map(compose)];
 
-  it('never lets light and dark alternate three times a second at any spot', () => {
-    for (const artwork of artworks) {
-      const pace = paceOf(artwork);
-      expect(pace).toBeGreaterThan(0);
-      for (let moment = 0.01; moment < 1; moment += 0.07) {
-        const from = buildScene({ ...artwork, moment });
-        const to = buildScene({ ...artwork, moment: moment + pace / 60 });
-        // The aim is one repeat a second. Three flashes a second is the limit in WCAG 2.3.1.
-        expect(sweep(from, to) * 60).toBeLessThan(2.5);
-      }
+  /** The most repeats a second that pass any spot, over a whole turn. */
+  const fastest = (artwork: Composition, moments: number) => {
+    const pace = paceOf(artwork);
+    const speeds = Array.from({ length: moments }, (_, i) => {
+      const moment = i / moments;
+      const to = buildScene({ ...artwork, moment: moment + pace / 60 });
+      return sweep(buildScene({ ...artwork, moment }), to) * 60;
+    });
+    return Math.max(...speeds);
+  };
+
+  // The aim is one repeat a second. Three flashes a second is the limit in WCAG 2.3.1.
+  it('never lets light and dark alternate quickly at any spot', () => {
+    for (const artwork of artworks) expect(fastest(artwork, 17)).toBeLessThan(2);
+  });
+
+  it('stays slow when the center of a spiral or of rays drifts past', () => {
+    const { a, ...rest } = compose(28811);
+    const rays: Composition = {
+      ...rest,
+      a: { ...a, pattern: 'rays', pitch: 9, inks: ['#000000'] },
+    };
+    for (const artwork of [compose(28811), compose(52105), compose(3678), rays]) {
+      expect(fastest(artwork, 200)).toBeLessThan(2);
     }
   });
 
