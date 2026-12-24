@@ -4,6 +4,7 @@ import {
   expect,
   field,
   open,
+  pick,
   picture,
   press,
   settled,
@@ -169,4 +170,26 @@ test('touch targets are at least 44 pixels high', async ({ page }) => {
     expect(small, tab).toEqual([]);
   }
   expect(seen.reduce((sum, count) => sum + count)).toBeGreaterThan(60);
+});
+
+test('nothing overlaps on the narrowest phones, while it moves or saves', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await open(page, 'free-fall');
+  await page.getByRole('tab', { name: 'Save' }).click();
+  const tab = await page.getByRole('tab', { name: 'Save' }).boundingBox();
+  await pick(page, 'What to save', 'Animation');
+  await pick(page, 'Format', 'GIF');
+  await press(page, 'Save GIF');
+  await page.getByRole('tab', { name: 'Form' }).click();
+  const saving = page.getByRole('tab', { name: /^Saving \d+%$/ });
+  await expect(saving).toBeVisible();
+  const label = saving.locator('> span');
+  // One line, as every other tab has.
+  expect((await label.boundingBox())?.height).toBeLessThan(24);
+  expect((await saving.boundingBox())?.height).toBe(tab?.height);
+
+  const drag = await page.getByRole('button', { name: 'Drag the artwork' }).boundingBox();
+  const across = await page.locator('.position .reading').first().boundingBox();
+  if (!drag || !across) throw new Error('No position');
+  expect(drag.x + drag.width).toBeLessThanOrEqual(across.x);
 });

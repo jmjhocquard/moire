@@ -26,7 +26,6 @@
 - An artwork is not lost when the page is reloaded right after a change
 - The controls can be used in high contrast modes that replace colors, and at 400% zoom
 - Focus stays in place when a value is typed or put back
-- The artwork no longer disappears above an open menu in Chromium
 - A plate or form that is chosen but cannot be seen is pointed out, with a way to show it
 
 ### Changed

@@ -133,7 +133,8 @@ High-contrast patterns that move can be harmful to some people, so nothing moves
 - Files are saved at full speed. The Save panel warns you if one would flash.
 - If your system asks for reduced motion, artworks move at half speed and appear without a transition.
 - This is an estimate from the geometry of the pattern, not a medical test. It leaves out the very
-  center of spirals and rays, which covers too little to count.
+  center of spirals and rays, which covers too little to count. The movement of the pattern and each
+  color or weight that changes are measured one by one, so several that alternate can add up to more.
 
 Stripes can be uncomfortable to look at even when they are still. A wider spacing or softer colors help.
 

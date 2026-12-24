@@ -72,6 +72,15 @@ test('what was stored by hand or by another version is read with care', async ({
   });
   await open(page);
   await expect(page.locator('.study')).toHaveCount(STUDIES.length);
+  // Another version may still read what this one cannot, so it stays.
+  await press(page, 'Keep');
+  await expect(page.locator('.kept')).toHaveCount(1);
+  const names = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('moire.saved') ?? '[]').map(
+      (item: { name?: string } | null) => item?.name ?? null,
+    ),
+  );
+  expect(names).toEqual(['Tidewater', null, null, null, 'Old']);
 });
 
 test('single keys do what the list says, and can be turned off', async ({ page }) => {
@@ -239,4 +248,43 @@ test('controls can be seen in colors the reader chose', async ({ page }) => {
     expect(await paint(part), part).not.toBe(canvas);
   }
   expect(await paint('.option[data-checked]')).not.toBe(await paint('.option:not([data-checked])'));
+});
+
+test('kept artworks that look the same are told apart', async ({ page }) => {
+  await open(page, 'sonar');
+  await press(page, 'Keep');
+  await press(page, 'Keep');
+  const kept = page.locator('.kept');
+  await expect(kept).toHaveCount(2);
+  for (const [i, name] of ['Deep water', 'Shallows'].entries()) {
+    await kept
+      .nth(i)
+      .getByRole('button', { name: /^Rename or delete/ })
+      .click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+    await page.keyboard.press('Enter');
+    await expect(kept.nth(i).locator('.study')).toContainText(name);
+  }
+  const pressed = page.locator('.study[aria-pressed=true]');
+  for (const name of ['Shallows', 'Deep water']) {
+    await page.locator('.kept .study', { hasText: name }).click();
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+    await expect(pressed).toHaveCount(1);
+    await expect(pressed).toContainText(name);
+  }
+  await page.getByRole('button', { name: 'Sonar', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sonar' })).toBeVisible();
+  await expect(pressed).toHaveCount(1);
+  await expect(pressed).toContainText('Sonar');
+
+  // Bringing one back takes away the button that did it.
+  await kept
+    .first()
+    .getByRole('button', { name: /^Rename or delete/ })
+    .click();
+  await press(page, 'Delete Deep water');
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(kept).toHaveCount(2);
+  await expect(page.locator('.kept .study', { hasText: 'Deep water' })).toBeFocused();
 });

@@ -378,3 +378,34 @@ test('a GIF keeps a color that only shows for a moment', async ({ page }) => {
   });
   for (const red of reddest) expect(red).toBeGreaterThan(235);
 });
+
+test('a film is made at full speed in a tab out of sight', async ({ page }) => {
+  await page.addInitScript(() => {
+    // What browsers do to a hidden tab: timers wait a second at least.
+    Object.defineProperty(Document.prototype, 'hidden', { get: () => true });
+    const wait = window.setTimeout;
+    window.setTimeout = ((act: TimerHandler, ms = 0, ...rest: unknown[]) =>
+      wait(act, Math.max(1000, ms), ...rest)) as typeof window.setTimeout;
+  });
+  await openEngine(page);
+  const { seconds, frames } = await page.evaluate(async () => {
+    const e = window.engine;
+    const base = e.STUDIES[0]?.composition;
+    if (!base) throw new Error('No study');
+    const wave = { shape: 'sine' as const, low: 0, high: 60, cycles: 1 };
+    const tracks = [{ path: 'form.amount', on: true, offset: 0, keys: [], wave }];
+    const composition = { ...base, motion: { ...e.EMPTY, duration: 3, tracks } };
+    const size = { width: 160, height: 120, repeats: 1, quality: 'high' as const, clear: false };
+    let frames = 0;
+    const from = performance.now();
+    await e.film(
+      { ...size, composition, format: 'gif', fps: 20 },
+      () => frames++,
+      new AbortController().signal,
+    );
+    return { seconds: (performance.now() - from) / 1000, frames };
+  });
+  expect(frames).toBeGreaterThan(50);
+  // At a second for each frame this would take a minute.
+  expect(seconds).toBeLessThan(20);
+});

@@ -119,10 +119,16 @@ export function App() {
   const library = useRef<HTMLElement>(null);
   const app = useRef<HTMLDivElement>(null);
   const unhide = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLParagraphElement>(null);
 
   const { list } = useSaved();
-  const own = useMemo(() => ownOf(list, base), [list, base]);
-  const name = titleOf(study, own?.name, composition);
+  /** The kept artwork that was picked, for as long as it is the one that is open. */
+  const [picked, setPicked] = useState<{ id: string; base: Composition } | null>(null);
+  const chosen = picked?.base === base ? picked.id : undefined;
+  const own = useMemo(() => ownOf(list, base, chosen), [list, base, chosen]);
+  // A study that was kept under another name goes by that name when it is opened from there.
+  const isOwn = own !== undefined && own.id === chosen;
+  const name = isOwn ? own.name : titleOf(study, own?.name, composition);
   const theme = useMemo(() => themeOf(composition), [composition]);
   const printed = PLATE_IDS.filter((id) => composition[id].on);
   const animated = isAnimated(composition);
@@ -146,7 +152,15 @@ export function App() {
   useEffect(() => {
     if (!notice.text) return;
     // Longer where there is something to press.
-    const timer = setTimeout(() => setNotice({ text: '' }), notice.undo ? 20_000 : 6000);
+    let timer = 0;
+    const wait = (ms: number) => {
+      timer = window.setTimeout(() => {
+        // Not while someone is on its button, which would leave them nowhere.
+        if (status.current?.contains(document.activeElement)) wait(2000);
+        else setNotice({ text: '' });
+      }, ms);
+    };
+    wait(notice.undo ? 20_000 : 6000);
     return () => clearTimeout(timer);
   }, [notice]);
 
@@ -500,7 +514,18 @@ export function App() {
   );
 
   const shelf = (
-    <Library ref={library} studio={studio} name={name} own={own} onMessage={setMessage} />
+    <Library
+      ref={library}
+      studio={studio}
+      name={name}
+      own={own}
+      isOwn={isOwn}
+      onPick={(id, made) => {
+        setPicked({ id, base: made });
+        studio.openArtwork(made);
+      }}
+      onMessage={setMessage}
+    />
   );
 
   const timeline = (
@@ -580,7 +605,7 @@ export function App() {
             }
             onEnd={hold}
           />
-          <p className="status" role="status">
+          <p ref={status} className="status" role="status">
             {notice.text ||
               (tracing && 'Tracing the SVG…') ||
               (progress !== null && 'Saving. You can go on meanwhile.')}
@@ -701,7 +726,14 @@ export function App() {
               </Tabs.Tab>
               <Tabs.Tab value="save" className="tab">
                 <Download aria-hidden="true" />
-                {saving}
+                {progress === null ? (
+                  'Save'
+                ) : (
+                  <span>
+                    <span className="visually-hidden">Saving </span>
+                    {Math.round(progress * 100)}%
+                  </span>
+                )}
               </Tabs.Tab>
             </Tabs.List>
           </Tabs.Root>

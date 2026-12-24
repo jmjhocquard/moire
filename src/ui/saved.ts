@@ -74,11 +74,17 @@ export function compositionOf({ code }: Saved): Composition | null {
   return found && 'composition' in found ? found.composition : found;
 }
 
-/** The kept artwork that was opened, if it was one. Another version may have written its code. */
-export function ownOf(list: Saved[], base: Composition): Saved | undefined {
+/**
+ * The kept artwork that is open, if it is one. `chosen` is the one that was picked, since several
+ * may look the same.
+ */
+export function ownOf(list: Saved[], base: Composition, chosen?: string): Saved | undefined {
+  const picked = list.find((item) => item.id === chosen);
+  if (picked) return picked;
   const code = encode(base);
   return list.find((item) => {
     if (item.code === code) return true;
+    // Another version may have written its code.
     const made = compositionOf(item);
     return made !== null && encode(made) === code;
   });

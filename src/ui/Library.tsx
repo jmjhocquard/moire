@@ -17,6 +17,9 @@ interface LibraryProps {
   name: string;
   /** The kept artwork that is open. */
   own: Saved | undefined;
+  /** Whether it was picked here, rather than a study that looks the same. */
+  isOwn: boolean;
+  onPick(id: string, composition: Composition): void;
   onMessage(text: string, undo?: () => void): void;
   ref?: Ref<HTMLElement>;
 }
@@ -107,8 +110,10 @@ function walk(event: KeyboardEvent<HTMLElement>) {
 }
 
 /** Every study by kind, and the artworks kept in this browser. */
-export function Library({ studio, name, own: opened, onMessage, ref }: LibraryProps) {
-  const { composition, study } = studio;
+export function Library(props: LibraryProps) {
+  const { studio, name, own: opened, isOwn, onPick, onMessage, ref } = props;
+  const { composition } = studio;
+  const study = isOwn ? null : studio.study;
   const saved = useSaved();
   const [shelf, setShelf] = useState<Shelf>('All');
   const [text, setText] = useState('');
@@ -145,7 +150,15 @@ export function Library({ studio, name, own: opened, onMessage, ref }: LibraryPr
     const at = saved.list.indexOf(item);
     const shown = own.findIndex((other) => other.item === item);
     if (!saved.remove(item.id)) return;
-    onMessage(`Deleted ${item.name}.`, () => saved.restore(item, at));
+    onMessage(`Deleted ${item.name}.`, () => {
+      saved.restore(item, at);
+      // The button that was pressed goes away, and the artwork may be out of sight.
+      focusLater(
+        () =>
+          shelves.current?.querySelector(`[data-id="${item.id}"]`) ??
+          document.querySelector('[role=tab][aria-selected=true], .tool'),
+      );
+    });
     // On to the artwork that takes its place, or the one before it.
     focusLater(() => {
       const left = shelves.current?.querySelectorAll('.study') ?? [];
@@ -203,9 +216,10 @@ export function Library({ studio, name, own: opened, onMessage, ref }: LibraryPr
             <button
               type="button"
               className="study"
+              data-id={item.id}
               tabIndex={item.id === stop ? 0 : -1}
-              aria-pressed={item.id === opened?.id}
-              onClick={() => studio.openArtwork(made)}
+              aria-pressed={item.id === opened?.id && !study}
+              onClick={() => onPick(item.id, made)}
             >
               <Picture composition={made} width={88} height={66} zoom={1.5} />
               <span>{item.name}</span>

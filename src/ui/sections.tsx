@@ -117,7 +117,7 @@ function Position({ subject, x, y, active, onActivate, onChange, mark }: Positio
         aria-label={`Drag the artwork to move ${subject === 'Form' ? 'the form' : subject}`}
       >
         <Move aria-hidden="true" />
-        Drag
+        <span>Drag</span>
       </Toggle>
       <span className="reading" data-axis="x">
         <NumberInput

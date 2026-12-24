@@ -64,18 +64,17 @@ function landmarks({ wave, keys, offset }: Track): number[] {
   const places = [0, INSTANT, 1 - INSTANT];
   if (wave) {
     const count = wave.cycles * 24;
-    for (let i = 0; i <= count; i++) places.push(i / count, i / count - INSTANT);
+    for (let i = 0; i <= count; i++)
+      places.push(i / count, i / count - INSTANT, i / count + INSTANT);
   }
   keys.forEach(({ at }, i) => {
     const next = keys[i + 1]?.at ?? (keys[0]?.at ?? 0) + 1;
     for (let part = 0; part < 8; part++) places.push(at + ((next - at) * part) / 8);
-    // A key that holds its value jumps to the next one.
-    places.push(next - INSTANT);
+    // A key that holds its value jumps to the next one. Rounding can put a place before its key.
+    places.push(next - INSTANT, next + INSTANT);
   });
-  const ends = offset === 0 ? [1] : [];
-  return [...new Set(places.map((place) => fract(place - offset))), 0, ...ends].sort(
-    (a, b) => a - b,
-  );
+  const end = offset === 0 ? 1 : 1 - INSTANT;
+  return [...new Set(places.map((place) => fract(place - offset))), 0, end].sort((a, b) => a - b);
 }
 
 /**
@@ -100,7 +99,8 @@ function beatsOf(track: Track, seconds: number, composition: Composition): numbe
   const parts = period[0]?.parts.length ?? 0;
   let most = 0;
   for (let part = 0; part < parts; part++) {
-    const turns: number[] = [];
+    /** Changes in one direction, each from when it sets off to when it arrives. */
+    const changes: { from: number; to: number }[] = [];
     let way = 0;
     let last = period[0] as (typeof period)[number];
     let start = 0;
@@ -109,39 +109,65 @@ function beatsOf(track: Track, seconds: number, composition: Composition): numbe
         const change = (parts[part] as number) - (last.parts[part] as number);
         // Every change starts where the last one ended, however long it rested there.
         if (Math.abs(change) > 1e-6) {
-          if (Math.sign(change) !== way && (way !== 0 || isOnce)) turns.push(start);
+          const now = round * length + at;
+          const turned = Math.sign(change) !== way;
+          // The first change of a loop may have set off before it is first seen here.
+          if (turned && (way !== 0 || isOnce)) changes.push({ from: start, to: now });
+          else if (!turned && changes.length > 0) (changes.at(-1) as { to: number }).to = now;
           way = Math.sign(change);
         }
         last = { at, parts };
         start = round * length + at;
       }
     }
-    if (isOnce) turns.push(start);
-    for (let i = 0; i < turns.length; i++) {
-      for (let pairs = 1; i + 2 * pairs < turns.length; pairs++) {
-        const time = (turns[i + 2 * pairs] as number) - (turns[i] as number);
+    // A flash is two changes, there and back, and a rest after it belongs to it.
+    for (let i = 0; i < changes.length; i++) {
+      const from = (changes[i] as { from: number }).from;
+      for (let pairs = 1; i + 2 * pairs <= changes.length; pairs++) {
+        const next = changes[i + 2 * pairs]?.from ?? (isOnce ? changes.at(-1)?.to : undefined);
+        if (next === undefined) break;
+        const time = next - from;
         most = Math.max(most, pairs / Math.max(1, time));
-        if (time >= 1) break;
+        // One flash more than allowed has to begin a second after the first, or a short burst would
+        // still be one when slowed down. A change shows somewhere between its two ends, so the last
+        // one of these flashes has to set off a second after the first one arrived.
+        const last = changes[i + 2 * pairs + 1];
+        if (pairs === FLASH_LIMIT && last) {
+          const least = Math.min(time, last.from - (changes[i] as { to: number }).to);
+          most = Math.max(most, pairs / Math.max(least, 1e-3));
+        }
+        if (time >= 1 && pairs >= FLASH_LIMIT) break;
       }
     }
   }
   return most;
 }
 
-/** Repeats that pass a spot in each of `count` equal steps through the timeline. */
-function sweeps(composition: Composition, count: number): number[] {
-  let before = markOf(buildScene(evaluate(composition, 0), composition));
-  return Array.from({ length: count }, (_, i) => {
+/** Repeats that pass a spot in each of the equal steps of one period, `count` to a run. */
+function sweeps(composition: Composition, mode: Motion['mode'], count: number): number[] {
+  const start = buildScene(evaluate(composition, 0), composition);
+  const first = markOf(start);
+  let before = first;
+  // However far something jumps, it changes a spot once.
+  const between = (from: typeof first, to: typeof first) => Math.min(1, sweepBetween(from, to));
+  const run = Array.from({ length: count }, (_, i) => {
     const after = markOf(buildScene(evaluate(composition, (i + 1) / count), composition));
-    const passed = sweepBetween(before, after);
+    const passed = between(before, after);
     before = after;
     return passed;
   });
+  if (mode === 'pingpong') return [...run, ...run.toReversed()];
+  // A jump of one whole repeat shows as none.
+  if (mode === 'loop' && !alike(buildScene(evaluate(composition, 1), composition), start)) {
+    run[count - 1] = (run[count - 1] as number) + between(before, first);
+  }
+  return run;
 }
 
 /**
  * The most times that light and dark may trade places at any spot within a second. It follows the
- * pattern across the sheet in small steps of time, for one whole period.
+ * pattern across the sheet in small steps of time, for one whole period. A short burst counts for
+ * more, so that a motion slowed down by FLASH_LIMIT over this rate always keeps within the limit.
  */
 export function flashRate(composition: Composition): number {
   const known = rates.get(composition);
@@ -161,17 +187,38 @@ function measureFlashes(composition: Composition): number {
   const step = run / count;
   const moves = motion.tracks.some((track) => applies(track, composition));
   if (!moves) return 0;
-  // However far something jumps, it changes a spot once.
-  const swept = sweeps(composition, count).map((passed) => Math.min(1, passed));
-  const window = Math.max(1, Math.round(1 / step));
-  let most = 0;
-  let sum = 0;
-  for (let i = 0; i < swept.length; i++) {
-    sum += (swept[i] as number) - (i >= window ? (swept[i - window] as number) : 0);
-    most = Math.max(most, sum);
+  const swept = sweeps(composition, motion.mode, count);
+  /** All that has passed after so many steps. What repeats goes on across its seam. */
+  const sums = [0];
+  for (const passed of swept) sums.push((sums.at(-1) as number) + passed);
+  const total = sums.at(-1) as number;
+  const repeats = motion.mode !== 'once';
+  const upTo = (steps: number): number => {
+    const periods = repeats ? Math.floor(steps / swept.length) : 0;
+    const rest = Math.min(swept.length, Math.max(0, steps - periods * swept.length));
+    const whole = Math.min(swept.length - 1, Math.floor(rest));
+    return periods * total + (sums[whole] as number) + (rest - whole) * (swept[whole] as number);
+  };
+  /** The most that passes in any stretch of so many seconds. */
+  const within = (seconds: number) => {
+    const steps = seconds / step;
+    let most = 0;
+    for (let i = 0; i <= swept.length; i++) {
+      most = Math.max(most, upTo(i + steps) - upTo(i), upTo(i) - upTo(i - steps));
+    }
+    return most;
+  };
+  let rate = repeats ? within(1) : within(1) / Math.min(1, run);
+  if (rate > FLASH_LIMIT) {
+    // Find the shortest time in which too much passes. Slowed down, that has to last a second.
+    let [short, long] = [0, 1];
+    for (let i = 0; i < 16; i++) {
+      const middle = (short + long) / 2;
+      if (within(middle) > FLASH_LIMIT) long = middle;
+      else short = middle;
+    }
+    rate = Math.max(rate, FLASH_LIMIT / long);
   }
-  // Coarse steps cannot hold a whole second, so scale up to one.
-  const rate = most / Math.min(1, window * step, run);
   return Math.max(rate, ...motion.tracks.map((track) => beatsOf(track, run, composition)));
 }
 
@@ -388,7 +435,7 @@ export function presetFor(preset: Preset, composition: Composition): Motion | nu
     const motion: Motion = { duration: 1, mode: 'loop', speed: 100, reverse: false, tracks };
     const count = 72;
     // At its fastest over one second. Any longer length is slower in proportion.
-    const swept = Math.max(...sweeps({ ...composition, motion }, count)) * count;
+    const swept = Math.max(...sweeps({ ...composition, motion }, 'loop', count)) * count;
     // Over a very long run nothing is averaged, so the rate scales with the length.
     const beats = tracks.map((track) => beatsOf(track, 1000, { ...composition, motion }) * 1000);
     const fastest = Math.max(swept, ...beats);

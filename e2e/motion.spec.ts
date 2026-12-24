@@ -493,3 +493,92 @@ test('the artwork stays whole around an open menu', async ({ page }) => {
     await page.waitForTimeout(250);
   }
 });
+
+test('a key that passes another one stays the chosen one', async ({ page }) => {
+  await open(page, 'origami');
+  const lane = page
+    .locator('.lane-row')
+    .filter({ has: page.locator('.key') })
+    .first();
+  const keys = lane.locator('.key');
+  const timesOf = () =>
+    keys.evaluateAll((all) => all.map((key) => Number((key as HTMLElement).dataset.at)));
+  const first = keys.first();
+  const [box, width] = [
+    await first.boundingBox(),
+    (await lane.locator('.lane').boundingBox())?.width,
+  ];
+  const second = await keys.nth(1).boundingBox();
+  if (!box || !second || !width) throw new Error('No keys');
+  const before = await timesOf();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const goal = second.x + second.width / 2 + width * 0.05;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move((x + goal) / 2, y, { steps: 4 });
+  await page.mouse.move(goal, y, { steps: 4 });
+  await page.mouse.up();
+
+  const after = await timesOf();
+  const moved = after.find((at) => !before.includes(at));
+  expect(moved).toBeDefined();
+  await expect(lane.locator('.key[aria-pressed=true]')).toHaveAttribute('data-at', `${moved}`);
+  await expect(lane.locator(`[data-at="${moved}"]`)).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(keys).toHaveCount(before.length - 1);
+  expect(await timesOf()).not.toContain(moved);
+  for (const at of await timesOf()) expect(before).toContain(at);
+});
+
+test('an arrow key that is held moves one key only', async ({ page }) => {
+  await open(page, 'origami');
+  const lane = page
+    .locator('.lane-row')
+    .filter({ has: page.locator('.key') })
+    .first();
+  const keys = lane.locator('.key');
+  const timesOf = () =>
+    keys.evaluateAll((all) => all.map((key) => Number((key as HTMLElement).dataset.at)));
+  await lane.locator('[data-at="0"]').focus();
+  expect((await timesOf()).sort()).toEqual([0, 0.42, 0.58]);
+  // Several between two frames, which is faster than any keyboard repeats.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 8; i++) {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  });
+  expect((await timesOf()).sort()).toEqual([0.42, 0.58, 0.8]);
+});
+
+test('passing through a value does not round it', async ({ page }) => {
+  await open(page, 'origami');
+  // A key made on the way between two others has a value with many digits.
+  const lane = page.locator('.lane').filter({ has: page.locator('.key') });
+  const box = await lane.boundingBox();
+  await lane.dblclick({ position: { x: (box?.width ?? 0) * 0.27, y: 4 } });
+  await expect(lane.locator('.key')).toHaveCount(4);
+  const value = page.getByRole('textbox', { name: 'Key value' });
+  await expect(page).toHaveURL(/\d\.\d{2}/);
+  const before = page.url();
+  await value.focus();
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(400);
+  expect(page.url()).toBe(before);
+});
+
+test('a save can be canceled from a still artwork made meanwhile', async ({ page }) => {
+  await open(page, 'free-fall');
+  await press(page, 'Save');
+  await pick(page, 'What to save', 'Animation');
+  await pick(page, 'Format', 'PNG frames');
+  await press(page, 'Save PNG frames');
+  await page.keyboard.press('Escape');
+  await press(page, 'Shuffle');
+  await page.getByRole('button', { name: /^Saving/ }).click();
+  await expect(page.getByText('This artwork stands still.')).toBeVisible();
+  await page.getByRole('button', { name: /^Cancel/ }).click();
+  await expect(page.getByRole('button', { name: /^Cancel/ })).toHaveCount(0);
+});

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import readme from '../../README.md?raw';
 import { contrast } from './color';
 import type { Composition, Pattern } from './composition';
 import { choosePattern, showInks } from './controls';
 import { FILM_LIMITS, filmProblem, toI420 } from './film';
-import { flashRate, frameAt, framesOf, jumpsAt, PRESETS, presetFor } from './motion';
+import { flashRate, frameAt, framesOf, jumpsAt, PRESETS, presetFor, safePace } from './motion';
 import { paint } from './paint';
 import { buildScene } from './resolve';
 import { decode, encode } from './share';
@@ -16,11 +17,13 @@ import {
   type Motion,
   newTrack,
   normalizeMotion,
+  periodOf,
+  positionAt,
   type Track,
   type Value,
   valueAt,
 } from './timeline';
-import { compose, vary } from './variation';
+import { applyPalette, compose, PALETTES, vary } from './variation';
 
 /** Defects that a review found, each held to what it should have done. */
 
@@ -123,6 +126,132 @@ describe('flashes', () => {
   });
 });
 
+describe('flashes that a second review found', () => {
+  const rateOf = (link: string) => {
+    const found = decode(link);
+    if (!found || 'composition' in found) throw new Error('No artwork');
+    return flashRate(found);
+  };
+
+  it('count as much across the seam of a loop, or a turn, as within it', () => {
+    const middle = rateOf('#3_t8,loop,100,0_za.y~1~0~~0,0,l;0.4375,0,l;0.5,58,l;0.5625,0,l;1,0,l');
+    expect(middle).toBeGreaterThan(5);
+    const seam = rateOf('#3_t8,loop,100,0_za.y~1~0~~0,58,l;0.0625,0,l;0.9375,0,l;1,58,l');
+    expect(seam).toBeCloseTo(middle, 1);
+    const turn = rateOf('#3_t8,pingpong,100,0_za.y~1~0~~0,0,l;0.9375,0,l;1,58,l');
+    expect(turn).toBeCloseTo(middle, 1);
+    const start = rateOf('#3_t8,pingpong,100,0_za.y~1~0~~0,58,l;0.0625,0,l;1,0,l');
+    expect(start).toBeCloseTo(middle, 1);
+  });
+
+  it.each(['loop', 'pingpong', 'once'])(
+    'count in full when a burst is followed by a rest, %s',
+    (mode) => {
+      const blinks = Array.from({ length: 9 }, (_, i) => {
+        const color = i % 2 ? 'ffffff' : '000000';
+        return `${(0.3 + i * 0.014).toFixed(4)},${color},l`;
+      });
+      expect(rateOf(`#3_t8,${mode},100,0_za.ink.0~1~0~~${blinks.join(';')}`)).toBeGreaterThan(4);
+    },
+  );
+});
+
+describe('the safe pace', () => {
+  const blinks = (count: number, gap: number) =>
+    keyed(
+      'a.ink.0',
+      Array.from({ length: 2 * count + 1 }, (_, i): [number, string] => [
+        0.3 + i * gap,
+        i % 2 ? '#ffffff' : '#000000',
+      ]),
+    );
+
+  it.each<Mode>(['loop', 'pingpong', 'once'])(
+    'keeps a short burst within the limit, %s',
+    (mode) => {
+      for (const [count, gap] of [
+        [4, 0.002],
+        [4, 0.014],
+        [6, 0.005],
+        [12, 0.01],
+      ] as const) {
+        const burst = moving(at('fivefold'), [blinks(count, gap)], { duration: 8, mode });
+        const slow = { ...burst, motion: { ...burst.motion, speed: 100 * safePace(burst) } };
+        expect(flashRate(slow), `${count} blinks, ${gap} apart`).toBeLessThanOrEqual(3.01);
+      }
+      const calm = moving(at('fivefold'), [blinks(3, 0.002)], { duration: 8, mode });
+      expect(safePace(calm)).toBe(1);
+    },
+  );
+
+  it('keeps any run of black and white within the limit, counted another way', {
+    timeout: 30_000,
+  }, () => {
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    const eases = Object.values(EASES);
+    let slowed = 0;
+    for (let i = 0; i < 150; i++) {
+      const mode = (['loop', 'pingpong', 'once'] as const)[i % 3] as Mode;
+      const from = random() * 0.8;
+      const reach = random() < 0.5 ? random() * 0.15 : 1 - from;
+      const places = Array.from({ length: 2 + Math.floor(random() * 14) }, () =>
+        Number((from + random() * reach).toFixed(4)),
+      );
+      const keys = [...new Set(places)]
+        .sort((a, b) => a - b)
+        .map((at, k): Key => {
+          const ease = eases[Math.floor(random() * eases.length)] ?? 'linear';
+          return { at, value: k % 2 ? '#ffffff' : '#000000', ease };
+        });
+      const track = { ...newTrack('ground'), offset: random() < 0.5 ? 0 : random(), keys };
+      const made = moving(FIRST.composition, [track], {
+        mode,
+        duration: 1 + Math.floor(random() * 12),
+        reverse: random() < 0.3,
+      });
+      const pace = safePace(made);
+      if (pace < 1) slowed++;
+
+      // Every moment at which the sheet turns from dark to light or back, at that pace.
+      const period = periodOf(made.motion);
+      const span = mode === 'once' ? period : Math.max(period * 2, period + 3);
+      const turns: number[] = [];
+      let state: boolean | null = null;
+      for (let time = 0; time <= span; time += span / 5000) {
+        const place = positionAt(made.motion, mode === 'once' ? Math.min(time, period) : time);
+        const color = String(valueAt(track, place, mode === 'loop'));
+        const level = Number.parseInt(color.slice(1, 3), 16) / 255;
+        const next: boolean | null = level > 0.6 ? true : level < 0.4 ? false : state;
+        if (next !== state && state !== null) turns.push(time / pace);
+        state = next;
+      }
+      for (let k = 0; k + 7 < turns.length; k++) {
+        const four = (turns[k + 7] as number) - (turns[k] as number);
+        expect(four, `run ${i}, ${mode}`).toBeGreaterThan(0.98);
+      }
+    }
+    expect(slowed).toBeGreaterThan(30);
+  });
+
+  it('keeps a sudden rush of the pattern within the limit', () => {
+    const rush = keyed('a.y', [
+      [0, 0],
+      [0.5, 0],
+      [0.55, 60],
+      [0.6, 0],
+      [1, 0],
+    ]);
+    const fast = moving(decode('#3_') as Composition, [rush], { duration: 8 });
+    expect(flashRate(fast)).toBeGreaterThan(3);
+    const slow = { ...fast, motion: { ...fast.motion, speed: 100 * safePace(fast) } };
+    expect(flashRate(slow)).toBeLessThanOrEqual(3.3);
+  });
+});
+
 describe('a track that runs ahead', () => {
   const stops: [number, number][] = [
     [0, 0],
@@ -218,6 +347,35 @@ describe('inks', () => {
       expect(showInks(a), `seed ${seed}`).toEqual(a);
     }
     expect(checked).toBeGreaterThan(20);
+  });
+});
+
+describe('a palette', () => {
+  it.each<Pattern>(['labyrinth', 'crystal'])('shows all its inks on a %s', (pattern) => {
+    for (const palette of PALETTES) {
+      for (const count of [1, 2, 3, 4, 5]) {
+        const inks = ['#111111', '#d02020', '#2040d0', '#20a040', '#e0c020'].slice(0, count);
+        const start = { ...at('fivefold'), ground: '#ffffff' };
+        const plate = { ...start.a, pattern: 'lines' as const, inks };
+        const colored = applyPalette(choosePattern({ ...start, a: plate }, 'a', pattern), palette);
+        const full = { ...colored, a: { ...colored.a, weight: 100 } };
+        const wanted = new Set(colored.a.inks).size;
+        expect(colorsOf(full).size, `${count} inks`).toBeGreaterThanOrEqual(wanted);
+      }
+    }
+  });
+});
+
+describe('the README', () => {
+  it('links to studies that exist, under their own names', () => {
+    const links = [...readme.matchAll(/\[([^\]]+)\]\([^)]*\/moire\/#([a-z-]+)\)/g)];
+    expect(links.length).toBeGreaterThan(10);
+    for (const [, name, id] of links) {
+      expect(STUDIES.find((study) => study.id === id)?.name, id).toBe(name);
+    }
+    for (const [, id] of readme.matchAll(/\/moire\/#([a-z-]+)/g)) {
+      expect(STUDIES.map((study) => study.id)).toContain(id);
+    }
   });
 });
 

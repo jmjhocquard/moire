@@ -255,6 +255,12 @@ function FilmPanel({ studio, save }: PanelProps) {
         <button type="button" className="button" onClick={start}>
           Let it drift
         </button>
+        {/* An earlier artwork may still be on its way to a file. */}
+        {save.progress !== null && (
+          <MakeButton save={save} onMake={start} icon={null}>
+            Let it drift
+          </MakeButton>
+        )}
       </div>
     );
   }

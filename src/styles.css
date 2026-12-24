@@ -969,6 +969,13 @@ select {
   grid-template-columns: 5.25rem minmax(0, 1fr) 3.25rem 3.25rem 1.5rem;
 }
 
+/* The narrowest phones have room for the picture on the button, but not for its word. */
+@media (max-width: 349px) {
+  .position[data-marked] .grab span {
+    display: none;
+  }
+}
+
 .position .wide {
   grid-column: 3 / 5;
 }

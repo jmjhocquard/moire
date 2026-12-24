@@ -139,6 +139,16 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
   const lane = useRef<HTMLDivElement>(null);
   /** The key under the pointer, which changes its name as it moves. */
   const held = useRef<number | null>(null);
+  /** Whether the pointer moved a key, so that the click at the end is not one on a key. */
+  const moved = useRef(false);
+  /** The key to put focus on. Keys stay in the order of time, so one that passes another trades buttons. */
+  const following = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (following.current === null) return;
+    const key = lane.current?.querySelector<HTMLElement>(`[data-at="${following.current}"]`);
+    following.current = null;
+    key?.focus({ preventScroll: true });
+  });
   const name = pathName(track.path, composition);
   const works = kindOf(track.path, composition) !== null;
   const isSelected = selection?.path === track.path;
@@ -174,7 +184,9 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
     // Snap to the playhead, then to hundredths, unless Shift is held.
     const near = Math.abs(place - playhead.get()) * box.width < 5;
     const at = event.shiftKey ? place : near ? playhead.get() : Math.round(place * 100) / 100;
-    held.current = shift(held.current, localTime(track, at));
+    const next = shift(held.current, localTime(track, at));
+    if (next !== held.current) moved.current = true;
+    held.current = next;
   }
 
   function press(event: KeyboardEvent, key: Key) {
@@ -182,9 +194,9 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const to = key.at + (event.key === 'ArrowLeft' ? -step : step);
       const at = shift(key.at, to);
+      // At once, since a held arrow key comes again before the next frame.
+      if (at !== key.at) following.current = at;
       onSelect({ path: track.path, at });
-      // It may have passed another key, and the buttons stay in the order of time.
-      focusLater(() => lane.current?.querySelector(`[data-at="${at}"]`));
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       removeKey(studio, track, key.at);
       onSelect({ path: track.path, at: null });
@@ -264,18 +276,27 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
                   event.currentTarget.setPointerCapture(event.pointerId);
                   // Choosing it opens the details, which narrows the lane, so that waits for the end.
                   held.current = key.at;
+                  moved.current = false;
                 }}
                 onPointerMove={(event) => {
                   if (event.currentTarget.hasPointerCapture(event.pointerId)) drag(event);
                 }}
                 onPointerUp={() => {
-                  if (held.current !== null) onSelect({ path: track.path, at: held.current });
+                  const at = held.current;
                   held.current = null;
+                  if (at === null) return;
+                  if (moved.current) {
+                    following.current = at;
+                    playhead.set(placeOf(track, at));
+                  }
+                  onSelect({ path: track.path, at });
                 }}
                 onPointerCancel={() => {
                   held.current = null;
                 }}
-                onClick={() => {
+                onClick={(event) => {
+                  // Keys on the keyboard click too, with no pointer to count.
+                  if (moved.current && event.detail > 0) return;
                   onSelect({ path: track.path, at: key.at });
                   playhead.set(place);
                 }}
