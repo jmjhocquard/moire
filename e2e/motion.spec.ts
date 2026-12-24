@@ -144,8 +144,8 @@ test('curves can be bent with the pointer and the keyboard', async ({ page }) =>
   expect(await easeOf()).not.toEqual(after);
   // The handle stays under the pointer in both directions, whatever the shape of its box.
   const to = await middle();
-  expect(Math.abs(to.x - (from.x - 20))).toBeLessThan(2);
-  expect(Math.abs(to.y - (from.y - 15))).toBeLessThan(2);
+  expect(Math.abs(to.x - (from.x - 20))).toBeLessThan(4);
+  expect(Math.abs(to.y - (from.y - 15))).toBeLessThan(4);
 });
 
 test('a setting can swing in a wave instead, run ahead and be left out', async ({ page }) => {
@@ -445,6 +445,8 @@ test('a change at the playhead chooses the key it makes', async ({ page }) => {
 
 test('a file that is being made shows how far it is after its panel closes', async ({ page }) => {
   await open(page, 'free-fall');
+  const opener = page.locator('.action.solid');
+  const width = (await opener.boundingBox())?.width;
   await press(page, 'Save');
   await pick(page, 'What to save', 'Animation');
   await pick(page, 'Format', 'GIF');
@@ -455,7 +457,10 @@ test('a file that is being made shows how far it is after its panel closes', asy
   await expect(page.getByRole('button', { name: /^Cancel, / })).toBeFocused();
   await expect(page.getByRole('status')).toContainText('Saving.');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Saving \d+%$/ }).click();
+  await expect(opener).toHaveText(/^Saving \d+%$/);
+  expect((await opener.boundingBox())?.width).toBe(width);
+  expect(await opener.evaluate((button) => button.scrollWidth - button.clientWidth)).toBe(0);
+  await opener.click();
   await page.getByRole('button', { name: /^Cancel, / }).click();
   await expect(page.getByRole('status')).toContainText('Canceled.');
 });

@@ -1585,7 +1585,11 @@ select {
 .actions {
   display: grid;
   grid-auto-flow: column;
+  /* The same width while a button counts up, since its open panel hangs on to it. */
+  grid-auto-columns: minmax(0, 1fr);
   margin: 0.375rem 0 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   border: 1px solid var(--text);
 }
 

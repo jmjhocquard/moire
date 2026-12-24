@@ -62,7 +62,12 @@ for (const { file, study, act, width, height, scale = 1, touch = false } of SHOT
   await page.waitForFunction(() =>
     [...document.querySelectorAll('.picture:not([data-drawn])')].every((picture) => {
       const { top, bottom, left, right } = picture.getBoundingClientRect();
-      return bottom < 0 || top > innerHeight || right < 0 || left > innerWidth;
+      const list = picture.closest('.shelf')?.getBoundingClientRect();
+      const above = Math.max(0, list?.top ?? 0);
+      const below = Math.min(innerHeight, list?.bottom ?? innerHeight);
+      const start = Math.max(0, list?.left ?? 0);
+      const end = Math.min(innerWidth, list?.right ?? innerWidth);
+      return bottom <= above || top >= below || right <= start || left >= end;
     }),
   );
   await page.evaluate(() => document.fonts.ready);
