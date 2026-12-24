@@ -31,9 +31,7 @@ export function Vernier({ parameter, settings, active, onChange }: VernierProps)
 
   const slider = (id: LayerId) =>
     inert(id) ? (
-      <p className="scale-note">
-        {(id === 'a' || !inert('a')) && 'Rings have no angle.'}
-      </p>
+      <p className="scale-note">{(id === 'a' || !inert('a')) && 'Rings have no angle.'}</p>
     ) : (
       <Slider.Root
         className="scale"
