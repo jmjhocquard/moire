@@ -32,10 +32,10 @@ frames, and even that varied between runs.
 
 | Measure                                          | GPU                  | Software         |
 | ------------------------------------------------ | -------------------- | ---------------- |
-| One frame, by study                              | 2.1 to 3.2 ms        | 76 to 249 ms     |
+| One frame, by study                              | 1.9 to 3.5 ms        | 76 to 249 ms     |
 | Size and samples per pixel of that frame         | 2560 by 1600, four   | 1100 by 800, one |
-| Playing Phosphor in a window of 1440 by 900      | 59 drawings a second | 7 a second       |
-| Saving Phosphor as a PNG of 3000 by 3000 pixels  | 0.5 s                | 40 s             |
+| Playing Phosphor in a window of 1440 by 900      | 57 to 60 a second    | 7 a second       |
+| Saving Phosphor as a PNG of 3000 by 3000 pixels  | 0.5 to 0.7 s         | 40 s             |
 
 While things move, the app lowers the samples per pixel, and then the resolution, to keep up. The GPU
 kept nine samples per pixel while playing. Software rendering fell to one sample at 60% of the
