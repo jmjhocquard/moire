@@ -15,8 +15,11 @@ import {
 
 const openSave = (page: Page) => press(page, 'Save');
 
+/** Time to draw a whole PNG in software. */
+const DRAWING = { timeout: 60_000 };
+
 async function save(page: Page, button: 'Save PNG' | 'Save SVG') {
-  const download = page.waitForEvent('download', { timeout: 60_000 });
+  const download = page.waitForEvent('download', DRAWING);
   await press(page, button);
   const file = await download;
   return { name: file.suggestedFilename(), data: await readFile(await file.path()) };
@@ -153,6 +156,7 @@ test('a large PNG can be canceled', async ({ page }) => {
 });
 
 test('a failed PNG is reported, and the page still works', async ({ page }) => {
+  test.slow();
   await open(page);
   await page.evaluate(() => {
     HTMLCanvasElement.prototype.toBlob = (callback) => callback(null);
@@ -160,7 +164,7 @@ test('a failed PNG is reported, and the page still works', async ({ page }) => {
   await openSave(page);
   await pick(page, 'Longest side, in pixels', '1000');
   await press(page, 'Save PNG');
-  await expect(page.getByRole('status')).toContainText('could not create the PNG');
+  await expect(page.getByRole('status')).toContainText('could not create the PNG', DRAWING);
   await save(page, 'Save SVG');
   await expect(page.getByRole('status')).toHaveText('Saved moire-tidewater.svg.');
 });
