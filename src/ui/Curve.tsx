@@ -1,3 +1,4 @@
+import { Popover } from '@base-ui/react/popover';
 import { type PointerEvent, useRef } from 'react';
 import type { Ease } from '../engine/timeline';
 import { NumberInput } from './NumberInput';
@@ -15,14 +16,42 @@ interface CurveProps {
   onChange(ease: Ease): void;
 }
 
+type Points = [x1: number, y1: number, x2: number, y2: number];
+
+const pointsOf = (ease: CurveProps['ease']): Points =>
+  ease === 'linear' ? [0.33, 0.33, 0.67, 0.67] : (ease as Points);
+
+const lineOf = ([x1, y1, x2, y2]: Points) => `M0 1C${x1} ${1 - y1} ${x2} ${1 - y2} 1 0`;
+
+/** The curve itself, which opens to be bent. */
+export function CurveButton(props: CurveProps) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger className="curve-button" aria-label="Edit the curve">
+        <svg viewBox={`-0.15 ${-ROOM} 1.3 ${1 + 2 * ROOM}`} aria-hidden="true">
+          <path d={lineOf(pointsOf(props.ease))} />
+        </svg>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner className="positioner" side="top" sideOffset={8} collisionPadding={8}>
+          <Popover.Popup className="popup curve-popup">
+            <Popover.Title className="popup-title">Curve to the next key</Popover.Title>
+            <Curve {...props} />
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 /** How a value gets from one key to the next: time runs across, the value runs up. */
-export function Curve({ ease, onChange }: CurveProps) {
+function Curve({ ease, onChange }: CurveProps) {
   const box = useRef<SVGSVGElement>(null);
-  const points = ease === 'linear' ? [0.33, 0.33, 0.67, 0.67] : ease;
-  const [x1, y1, x2, y2] = points as [number, number, number, number];
+  const points = pointsOf(ease);
+  const [x1, y1, x2, y2] = points;
 
   function set(index: number, value: number, other?: number) {
-    const next = [...points] as [number, number, number, number];
+    const next: Points = [...points];
     next[index] = Number(value.toFixed(2));
     if (other !== undefined) next[index + 1] = Number(other.toFixed(2));
     onChange(next);
@@ -42,13 +71,13 @@ export function Curve({ ease, onChange }: CurveProps) {
       <svg ref={box} viewBox={`0 ${-ROOM} 1 ${1 + 2 * ROOM}`} aria-hidden="true">
         <path className="curve-frame" d="M0 0H1M0 1H1" />
         <path className="curve-arm" d={`M0 1L${x1} ${1 - y1}M1 0L${x2} ${1 - y2}`} />
-        <path d={`M0 1C${x1} ${1 - y1} ${x2} ${1 - y2} 1 0`} />
+        <path d={lineOf(points)} />
         {HANDLES.map(({ x, y, name }) => (
           <circle
             key={name}
             cx={points[x]}
             cy={1 - (points[y] as number)}
-            r="0.055"
+            r="0.04"
             onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
             onPointerMove={(event) => drag(event, x)}
           />

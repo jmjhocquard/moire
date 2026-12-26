@@ -1,7 +1,7 @@
 import { Diamond } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { keyAt, kindOf, type Path, toggleKeys, trackOf } from '../engine/timeline';
-import type { Selection } from './Timeline';
+import type { Selection } from './track';
 import type { Studio } from './useStudio';
 
 interface KeyButtonProps {

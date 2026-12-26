@@ -46,9 +46,10 @@ import { type Shortcut, ShortcutHelp, useShortcuts } from './Shortcuts';
 import { ownOf, useSaved } from './saved';
 import { ColorSection, FinishSection, FormSection, PlateColor, PlateSection } from './sections';
 import type { Stage } from './stage';
-import { Clock, type Selection, Timeline } from './Timeline';
+import { Clock, Timeline } from './Timeline';
 import { Title, type TitleHandle } from './Title';
 import { themeOf } from './theme';
+import type { Selection } from './track';
 import { useLayout, useReducedMotion, useRoom, useTouch } from './useMedia';
 import { addressOf, useStudio } from './useStudio';
 
@@ -56,6 +57,13 @@ const SOURCE = 'https://github.com/jmjhocquard/moire';
 const isTyping = ({ target }: KeyboardEvent) =>
   target instanceof HTMLInputElement && target.type !== 'range';
 const newSeed = () => Math.floor(Math.random() * (MAX_SEED + 1));
+
+interface Notice {
+  text: string;
+  undo?: (() => void) | undefined;
+  /** The artwork that Undo changes, where it is about one. It goes when another one opens. */
+  base?: Composition | undefined;
+}
 
 interface IconButtonProps {
   label: string;
@@ -106,9 +114,7 @@ export function App() {
   const [wanted, setWanted] = useState<Target>('form');
   const [tab, setTab] = useState('studies');
   const [bare, setBare] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; undo?: (() => void) | undefined }>({
-    text: '',
-  });
+  const [notice, setNotice] = useState<Notice>({ text: '' });
   const setMessage = useCallback(
     (text: string, undoIt?: () => void) => setNotice({ text, undo: undoIt }),
     [],
@@ -186,6 +192,15 @@ export function App() {
     if (made) setSelection({ path: selection.path, at: made.at });
   }, [composition, selection]);
 
+  /** There is always a track to go on with. Without a choice it is the first. */
+  const [first] = composition.motion?.tracks ?? [];
+  const current =
+    selection && trackOf(composition, selection.path)
+      ? selection
+      : first
+        ? { path: first.path, at: null }
+        : null;
+
   // A new artwork also has its form ready to be dragged, or else the plate that the panel shows.
   const opened = useRef(base);
   useEffect(() => {
@@ -194,6 +209,7 @@ export function App() {
     setWanted('form');
     setPlate(PLATE_IDS.find((id) => base[id].on) ?? 'a');
     setSelection(null);
+    setNotice((now) => (now.base ? { text: '' } : now));
     if (base.motion) setShowsTimeline(true);
   }, [base]);
 
@@ -320,11 +336,10 @@ export function App() {
       key: 'k',
       name: 'Add or remove a key of the chosen setting',
       run: () => {
-        if (!selection || !trackOf(composition, selection.path)?.keys.length) return;
+        const chosen = showsTimeline || layout === 'tabs' ? current : selection;
+        if (!chosen || !trackOf(composition, chosen.path)?.keys.length) return;
         const position = playhead.get();
-        studio.editWhole(`key ${selection.path}`, (now) =>
-          toggleKeys(now, [selection.path], position),
-        );
+        studio.editWhole(`key ${chosen.path}`, (now) => toggleKeys(now, [chosen.path], position));
       },
     },
     { key: 'h', name: 'Show or hide the controls', run: () => (bare ? leave() : setBare(true)) },
@@ -536,12 +551,12 @@ export function App() {
   const timeline = (
     <Timeline
       studio={studio}
-      selection={selection}
+      selection={current}
       onSelect={setSelection}
       onScrub={hold}
       full={full}
       onFull={setFull}
-      onMessage={setMessage}
+      onMessage={(text, undoIt) => setNotice({ text, undo: undoIt, base: undoIt && base })}
       onPlay={play}
     />
   );

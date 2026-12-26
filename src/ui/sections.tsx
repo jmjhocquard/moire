@@ -47,7 +47,7 @@ import { NumberInput } from './NumberInput';
 import { Glyph } from './Picture';
 import { useShown } from './playhead';
 import { Row } from './Row';
-import type { Selection } from './Timeline';
+import type { Selection } from './track';
 import type { Studio } from './useStudio';
 
 export interface SectionProps {
