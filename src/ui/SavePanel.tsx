@@ -134,7 +134,7 @@ function StillPanel({ studio, save }: PanelProps) {
   const busy = save.progress !== null;
   return (
     <>
-      <div className="save-preview" style={{ height: PREVIEW }}>
+      <div className="save-preview">
         <Picture
           key={ratio}
           composition={studio.composition}

@@ -430,40 +430,41 @@ export function App() {
     cancel: () => job.current?.abort(),
   };
 
+  const vary = () => studio.vary(newSeed());
+  const shuffle = () => studio.shuffle(newSeed());
+
   /** Files are made on after the panel is closed, so its button tells how far they are. */
   const saving = progress === null ? 'Save' : `Saving ${Math.round(progress * 100)}%`;
   const actions = (
     <div className="actions">
-      <button type="button" className="action" onClick={() => studio.vary(newSeed())}>
+      <button type="button" className="action" onClick={vary}>
         <SlidersHorizontal aria-hidden="true" />
         Vary
       </button>
-      <button type="button" className="action" onClick={() => studio.shuffle(newSeed())}>
+      <button type="button" className="action" onClick={shuffle}>
         <Shuffle aria-hidden="true" />
         Shuffle
       </button>
-      {layout !== 'tabs' && (
-        <Popover.Root>
-          <Popover.Trigger className="action solid">
-            <Download aria-hidden="true" />
-            {saving}
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Positioner
-              className="positioner"
-              side="top"
-              align="end"
-              sideOffset={8}
-              collisionPadding={8}
-            >
-              <Popover.Popup className="popup save-popup">
-                <Popover.Title className="popup-title">Save</Popover.Title>
-                <SavePanel studio={studio} save={save} />
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
-      )}
+      <Popover.Root>
+        <Popover.Trigger className="action solid">
+          <Download aria-hidden="true" />
+          {saving}
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner
+            className="positioner"
+            side="top"
+            align="end"
+            sideOffset={8}
+            collisionPadding={8}
+          >
+            <Popover.Popup className="popup save-popup">
+              <Popover.Title className="popup-title">Save</Popover.Title>
+              <SavePanel studio={studio} save={save} />
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
   );
 
@@ -650,6 +651,16 @@ export function App() {
                   Show controls
                 </button>
               )}
+              {!bare && (
+                <>
+                  <button type="button" onClick={vary}>
+                    Vary
+                  </button>
+                  <button type="button" onClick={shuffle}>
+                    Shuffle
+                  </button>
+                </>
+              )}
               {canMove && (
                 <button type="button" aria-label={moving ? 'Pause' : 'Play'} onClick={toggleMotion}>
                   {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
@@ -692,7 +703,6 @@ export function App() {
             <div className="pages">
               <Tabs.Panel value="studies" className="page">
                 <p className="note">{noteOf(study, composition, isEdited)}</p>
-                {actions}
                 {shelf}
                 {brand}
               </Tabs.Panel>
@@ -764,6 +774,7 @@ export function App() {
           open={helps}
           onOpenChange={setHelps}
           source={SOURCE}
+          touch={touch}
         />
       </div>
     </Tooltip.Provider>
