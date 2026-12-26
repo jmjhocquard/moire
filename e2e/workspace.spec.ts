@@ -233,6 +233,41 @@ test('at 400% zoom the artwork and every control can be reached', async ({ page 
   expect(thumb.x - (word.x + word.width)).toBeLessThan(40);
 });
 
+test('at 400% zoom the tab bar never covers what has focus', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 225 });
+  await open(page, 'bathysphere');
+  await page.getByRole('tab', { name: 'Form' }).click();
+  await page.getByRole('radio', { name: 'Lens' }).focus();
+  const covered: string[] = [];
+  let count = 0;
+  for (; count < 30; count++) {
+    await page.keyboard.press('Tab');
+    const stop = await page.evaluate(() => {
+      const element = document.activeElement;
+      const bar = document.querySelector('.tabs');
+      if (!element || !bar || bar.contains(element) || !element.closest('.pages')) return null;
+      const over = element.getBoundingClientRect().bottom - bar.getBoundingClientRect().top;
+      return { name: element.getAttribute('aria-label') ?? element.textContent, over };
+    });
+    if (!stop) break;
+    if (stop.over > 0.5) covered.push(`${stop.name}: ${stop.over}`);
+  }
+  expect(count).toBeGreaterThan(8);
+  expect(covered).toEqual([]);
+});
+
+test('the chosen line of a menu is outlined for the keyboard', async ({ page }) => {
+  await open(page, 'free-fall');
+  await page.getByRole('button', { name: 'Presets' }).focus();
+  await page.keyboard.press('Enter');
+  const item = page.locator('.menu-item[data-highlighted]');
+  await expect(item).toHaveText('Copy motion');
+  await expect(item).toHaveCSS('outline-style', 'solid');
+  await expect(item).toHaveCSS('outline-width', '2px');
+  // The widths of the menu and the dialog are their own.
+  await expect.poll(async () => (await page.getByRole('menu').boundingBox())?.width).toBe(272);
+});
+
 test('controls can be seen in colors the reader chose', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await open(page, 'origami');

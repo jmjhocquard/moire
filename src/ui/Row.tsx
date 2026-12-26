@@ -4,6 +4,9 @@ import { type Range, snap } from '../engine/composition';
 import { NumberInput } from './NumberInput';
 import { travelOf, valueAt } from './scale';
 
+/** How far a finger goes across before it moves the slider, in pixels. Until then it may be scrolling. */
+const ACROSS = 6;
+
 interface RowProps {
   /** Shown beside the slider. */
   label: string;
@@ -30,6 +33,10 @@ export function Row(props: RowProps) {
   const { label, subject, unit = '', value, origin, range, onChange, onReset, mark } = props;
   const track = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  /** The pointer on the slider, where it came down, and the value to go back to. */
+  const hold = useRef<{ id: number; x: number; y: number; from: number; moves: boolean } | null>(
+    null,
+  );
   const { min, max, step } = range;
   const name = `${subject} ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
   const travel = travelOf(value, range);
@@ -50,12 +57,44 @@ export function Row(props: RowProps) {
     onChange(snap(valueAt(place, range), range));
   }
 
-  function grab(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
-    event.preventDefault();
+  function take(event: PointerEvent<HTMLDivElement>) {
+    if (hold.current) hold.current.moves = true;
     event.currentTarget.setPointerCapture(event.pointerId);
     input.current?.focus({ preventScroll: true });
     follow(event);
+  }
+
+  function grab(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || hold.current) return;
+    event.preventDefault();
+    const { pointerId: id, clientX: x, clientY: y } = event;
+    hold.current = { id, x, y, from: value, moves: false };
+    if (event.pointerType === 'mouse') take(event);
+  }
+
+  function drag(event: PointerEvent<HTMLDivElement>) {
+    const held = hold.current;
+    if (held?.id !== event.pointerId) return;
+    const across = Math.abs(event.clientX - held.x);
+    if (held.moves) follow(event);
+    else if (across >= ACROSS && across > Math.abs(event.clientY - held.y)) take(event);
+  }
+
+  function release(event: PointerEvent<HTMLDivElement>) {
+    const held = hold.current;
+    if (held?.id !== event.pointerId) return;
+    // A tap sets the value where it lands.
+    const far = Math.hypot(event.clientX - held.x, event.clientY - held.y);
+    if (!held.moves && far < ACROSS) take(event);
+    hold.current = null;
+  }
+
+  /** The browser took the pointer over, for example to scroll. */
+  function cancel(event: PointerEvent<HTMLDivElement>) {
+    const held = hold.current;
+    if (held?.id !== event.pointerId) return;
+    hold.current = null;
+    if (held.moves) onChange(held.from);
   }
 
   function press(event: KeyboardEvent<HTMLInputElement>) {
@@ -95,9 +134,9 @@ export function Row(props: RowProps) {
       <div
         className="slider"
         onPointerDown={grab}
-        onPointerMove={(event) => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) follow(event);
-        }}
+        onPointerMove={drag}
+        onPointerUp={release}
+        onPointerCancel={cancel}
         onDoubleClick={() => onChange(origin)}
       >
         <input

@@ -171,6 +171,8 @@ svg {
   .app[data-layout='tabs'] {
     grid-template-rows: max(8rem, 50dvh) auto;
     overflow-y: auto;
+    /* Whatever gets focus stops above the tab bar, which stays at the bottom. */
+    scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom));
   }
 
   .app[data-layout='tabs'] .pages {
@@ -1282,10 +1284,6 @@ select {
   height: max(var(--target), 1.75rem);
 }
 
-.lane-row[data-idle] {
-  opacity: 0.6;
-}
-
 .ruler-row {
   position: sticky;
   top: 0;
@@ -1312,6 +1310,7 @@ select {
   height: 0.9375rem;
 }
 
+.lane-row[data-idle] .lane-label,
 .lane-toggle[aria-pressed='false'],
 .lane-toggle[aria-pressed='false'] + .lane-label {
   color: var(--quiet);
@@ -1645,6 +1644,38 @@ select {
 
 /* ---------------------------------------------------------------- Popups */
 
+.popup {
+  width: 19rem;
+  /* Behind a solid popup that scrolls, Chromium leaves out more of the artwork than it covers. */
+  opacity: 0.999;
+  max-width: calc(100vw - 1rem);
+  padding: 0.875rem;
+  background: var(--ground);
+  color: var(--text);
+  border: 2px solid var(--text);
+  font-size: 0.8125rem;
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 140ms ease-out,
+    transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.popup[data-starting-style],
+.popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+.popup:focus-visible {
+  outline: 0;
+}
+
+.popup-title {
+  font-weight: 700;
+  font-size: 0.9375rem;
+  margin-bottom: 0.625rem;
+}
+
 .menu {
   width: 17rem;
   max-height: min(26rem, var(--available-height));
@@ -1681,7 +1712,10 @@ select {
 
 .menu-item:is([data-highlighted], :hover):not([data-disabled]) {
   background: var(--faint);
-  outline: 0;
+}
+
+.menu-item:focus-visible {
+  outline-offset: -2px;
 }
 
 .menu-item:is([data-highlighted], :hover) span {
@@ -1749,38 +1783,6 @@ kbd {
 
 .positioner {
   z-index: 10;
-}
-
-.popup {
-  width: 19rem;
-  /* Behind a solid popup that scrolls, Chromium leaves out more of the artwork than it covers. */
-  opacity: 0.999;
-  max-width: calc(100vw - 1rem);
-  padding: 0.875rem;
-  background: var(--ground);
-  color: var(--text);
-  border: 2px solid var(--text);
-  font-size: 0.8125rem;
-  transform-origin: var(--transform-origin);
-  transition:
-    opacity 140ms ease-out,
-    transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.popup[data-starting-style],
-.popup[data-ending-style] {
-  opacity: 0;
-  transform: scale(0.97);
-}
-
-.popup:focus-visible {
-  outline: 0;
-}
-
-.popup-title {
-  font-weight: 700;
-  font-size: 0.9375rem;
-  margin-bottom: 0.625rem;
 }
 
 .ink-popup {
