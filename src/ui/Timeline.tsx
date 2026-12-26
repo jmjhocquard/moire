@@ -1,11 +1,10 @@
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
-import { Diamond, Eye, EyeOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { AudioWaveform, Diamond, Eye, EyeOff, Plus, Trash2, X } from 'lucide-react';
 import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
-  type ReactNode,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -49,6 +48,7 @@ import { pathName, pathUnit } from './copy';
 import { focusLater } from './focus';
 import { Ink, usedColors } from './Inks';
 import { NumberInput } from './NumberInput';
+import { Setting } from './Setting';
 import type { Studio } from './useStudio';
 
 const MODE_NAMES: Record<Mode, string> = { loop: 'Loop', pingpong: 'Ping-pong', once: 'Once' };
@@ -335,15 +335,6 @@ function ValueInput(props: {
         onCommit={onChange}
       />
     </span>
-  );
-}
-
-function Setting({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="setting">
-      <span aria-hidden="true">{label}</span>
-      {children}
-    </div>
   );
 }
 
@@ -678,7 +669,7 @@ export function MotionMenu(props: Pick<TimelineProps, 'studio' | 'onMessage' | '
   return (
     <Menu.Root>
       <Menu.Trigger className="tool">
-        <Sparkles aria-hidden="true" />
+        <AudioWaveform aria-hidden="true" />
         Presets
       </Menu.Trigger>
       <Menu.Portal>

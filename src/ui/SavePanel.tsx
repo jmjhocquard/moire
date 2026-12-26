@@ -18,6 +18,7 @@ import { Choice } from './Choice';
 import { NumberInput } from './NumberInput';
 import { Picture } from './Picture';
 import { usePosition, useShown } from './playhead';
+import { Setting } from './Setting';
 import type { Studio } from './useStudio';
 
 const SHAPES = [
@@ -145,15 +146,21 @@ function StillPanel({ studio, save }: PanelProps) {
           <span>pixels as PNG</span>
         </p>
       </div>
-      <Choice label="Shape" value={shape} options={SHAPES} onChange={setShape} />
-      <Choice
-        label="Longest side, in pixels"
-        value={`${size}`}
-        options={numbers(PNG_SIZES)}
-        onChange={(next: string) => setSize(Number(next) as PngSize)}
-      />
+      <Setting label="Shape">
+        <Choice label="Shape" value={shape} options={SHAPES} onChange={setShape} />
+      </Setting>
+      <Setting label="Longest side">
+        <Choice
+          label="Longest side, in pixels"
+          value={`${size}`}
+          options={numbers(PNG_SIZES)}
+          onChange={(next: string) => setSize(Number(next) as PngSize)}
+        />
+      </Setting>
       {canClear() && (
-        <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
+        <Setting label="Background">
+          <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
+        </Setting>
       )}
       <div className="save-actions">
         <MakeButton
@@ -266,53 +273,62 @@ function FilmPanel({ studio, save }: PanelProps) {
   }
   return (
     <>
-      <Choice
-        label="Format"
-        value={format}
-        options={FILM_FORMATS.map((value) => ({ value, label: FORMAT_NAMES[value] }))}
-        onChange={setFormat}
-      />
+      <Setting label="Format">
+        <Choice
+          label="Format"
+          value={format}
+          options={FILM_FORMATS.map((value) => ({ value, label: FORMAT_NAMES[value] }))}
+          onChange={setFormat}
+        />
+      </Setting>
       <p className="hint">{FORMAT_NOTES[format]}</p>
-      <Choice label="Shape" value={shape} options={SHAPES} onChange={setShape} />
-      <Choice
-        label="Longest side, in pixels"
-        value={`${size}`}
-        options={numbers(limits.sizes)}
-        onChange={(next: string) => setSizes({ ...sizes, [format]: Number(next) })}
-      />
-      <div className="setting">
-        <span aria-hidden="true">Frames a second</span>
+      <Setting label="Shape">
+        <Choice label="Shape" value={shape} options={SHAPES} onChange={setShape} />
+      </Setting>
+      <Setting label="Longest side">
+        <Choice
+          label="Longest side, in pixels"
+          value={`${size}`}
+          options={numbers(limits.sizes)}
+          onChange={(next: string) => setSizes({ ...sizes, [format]: Number(next) })}
+        />
+      </Setting>
+      <Setting label="Frames a second">
         <Choice
           label="Frames a second"
           value={`${fps}`}
           options={numbers(limits.rates)}
           onChange={(next: string) => setRates({ ...rates, [format]: Number(next) })}
         />
-      </div>
+      </Setting>
       {format !== 'png' && (
-        <div className="setting">
-          <span aria-hidden="true">
-            {format === 'gif' ? 'Loops, 0 for endless' : 'Loops in the file'}
-          </span>
-          <span className="reading">
-            <NumberInput
-              label={format === 'gif' ? 'Loops, 0 for endless' : 'Loops in the file'}
-              value={times}
-              min={format === 'gif' ? 0 : 1}
-              max={50}
-              step={1}
-              onCommit={(next) =>
-                setRepeats({ ...repeats, [format === 'gif' ? 'gif' : 'video']: next })
-              }
-            />
-          </span>
-        </div>
+        <Setting label="Loops">
+          <div className="loops">
+            <span className="reading">
+              <NumberInput
+                label={format === 'gif' ? 'Loops, 0 for endless' : 'Loops in the file'}
+                value={times}
+                min={format === 'gif' ? 0 : 1}
+                max={50}
+                step={1}
+                onCommit={(next) =>
+                  setRepeats({ ...repeats, [format === 'gif' ? 'gif' : 'video']: next })
+                }
+              />
+            </span>
+            {format === 'gif' && <span className="quiet">0 for endless</span>}
+          </div>
+        </Setting>
       )}
       {isVideo && (
-        <Choice label="Quality" value={quality} options={QUALITIES} onChange={setQuality} />
+        <Setting label="Quality">
+          <Choice label="Quality" value={quality} options={QUALITIES} onChange={setQuality} />
+        </Setting>
       )}
       {limits.clear && canClear() && (
-        <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
+        <Setting label="Background">
+          <Choice label="Background" value={ground} options={GROUNDS} onChange={setGround} />
+        </Setting>
       )}
       <p className="film-sum">
         {width} × {height}, {(once / fps).toFixed(1)} s{all > once && ` × ${all / once}`}, {all}{' '}

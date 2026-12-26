@@ -91,15 +91,35 @@ interface PositionProps {
   onChange(change: { x?: number; y?: number }): void;
 }
 
-/** What is being set, what it is set to, and what it does. */
-function Heading({ name, chosen, hint }: { name: string; chosen: string; hint: string }) {
+interface GalleryProps<T extends string> {
+  name: string;
+  /** For assistive technology, where the name alone would not be clear. */
+  label?: string;
+  hint: string;
+  value: T;
+  options: readonly { value: T; label: string; picture: ReactNode }[];
+  across: number;
+  onChange(value: T): void;
+}
+
+/** Pictures to choose from. The heading names the chosen one, or the one under the pointer. */
+function Gallery<T extends string>(props: GalleryProps<T>) {
+  const { name, label = name, hint, value, options, across, onChange } = props;
+  const [pointed, setPointed] = useState<T | null>(null);
+  const shown = pointed ?? value;
   return (
-    <div className="section-head">
-      <h3>
-        {name} <span>{chosen}</span>
-      </h3>
-      <p className="quiet">{hint}</p>
-    </div>
+    <>
+      <div className="section-head">
+        <h3>
+          {name}{' '}
+          <span data-pointed={shown === value ? undefined : true}>
+            {options.find((option) => option.value === shown)?.label}
+          </span>
+        </h3>
+        <p className="quiet">{hint}</p>
+      </div>
+      <Choice {...{ label, value, options, across, onChange }} onPoint={setPointed} />
+    </>
   );
 }
 
@@ -186,15 +206,12 @@ export function FormSection({ studio, target, onTarget, onKey }: SectionProps) {
     base.form.kind === form.kind ? base.form : { ...form, ...FORM_DEFAULTS[form.kind] };
   return (
     <section className="section" aria-label="Form">
-      <Heading
+      <Gallery
         name="Form"
-        chosen={FORM_NAMES[form.kind]}
         hint="the surface that bends the plates"
-      />
-      <Choice
-        label="Form"
         value={form.kind}
         options={FORM_OPTIONS}
+        across={FORM_OPTIONS.length}
         onChange={(kind) => {
           edit('kind', (current) => chooseForm(current, kind));
           onTarget('form');
@@ -303,11 +320,18 @@ export function PlateSection(props: PlateSectionProps) {
   const power = useRef<HTMLElement>(null);
   const tab = (value: PlateId) => {
     const label = `Plate ${value.toUpperCase()}`;
-    const isOn = composition[value].on;
+    const { on: isOn, inks } = composition[value];
     return {
       value,
       label: isOn ? label : `${label}, off`,
       short: value === id ? label : value.toUpperCase(),
+      mark: (
+        <span
+          className="plate-mark"
+          data-off={!isOn || undefined}
+          style={isOn ? { backgroundColor: inks[0] } : undefined}
+        />
+      ),
     };
   };
   return (
@@ -335,15 +359,13 @@ export function PlateSection(props: PlateSectionProps) {
       </div>
       {plate.on ? (
         <>
-          <Heading
+          <Gallery
             name="Pattern"
-            chosen={PATTERN_NAMES[plate.pattern]}
-            hint={id === 'a' ? 'printed first, under the others' : 'measured against plate A'}
-          />
-          <Choice
             label={`${name} pattern`}
+            hint={id === 'a' ? 'printed first, under the others' : 'measured against plate A'}
             value={plate.pattern}
             options={PATTERN_OPTIONS}
+            across={8}
             onChange={(pattern) =>
               edit(`${id} pattern`, (current) => choosePattern(current, id, pattern))
             }
@@ -497,6 +519,10 @@ export function FinishSection({ studio, onKey }: ColorProps) {
   );
 }
 
+/** Every ink in turn, at least four stripes in all, so that a single ink reads as a print too. */
+const stripesOf = (inks: readonly string[]) =>
+  Array.from({ length: Math.ceil(4 / inks.length) * inks.length }, (_, i) => inks[i % inks.length]);
+
 export function ColorSection({ studio, onKey, children }: ColorProps & { children?: ReactNode }) {
   const { edit } = studio;
   const composition = useShown(studio);
@@ -522,8 +548,9 @@ export function ColorSection({ studio, onKey, children }: ColorProps & { childre
               style={{ backgroundColor: palette.ground }}
               onClick={() => edit('palette', (current) => applyPalette(current, palette))}
             >
-              {palette.inks.map((ink) => (
-                <span key={ink} style={{ backgroundColor: ink }} />
+              {stripesOf(palette.inks).map((ink, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a stripe is its place in the row.
+                <span key={i} style={{ backgroundColor: ink }} />
               ))}
             </button>
           );

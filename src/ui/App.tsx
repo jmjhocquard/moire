@@ -5,20 +5,21 @@ import {
   Blend,
   ChartNoAxesGantt,
   CircleHelp,
-  Dices,
   Download,
-  Eye,
-  EyeOff,
   Images,
   Layers2,
   Maximize,
+  PanelBottomClose,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Play,
   Redo2,
   RotateCcw,
   Shapes,
+  Shuffle,
+  SlidersHorizontal,
   Undo2,
-  WandSparkles,
 } from 'lucide-react';
 import {
   type ReactNode,
@@ -419,11 +420,11 @@ export function App() {
   const actions = (
     <div className="actions">
       <button type="button" className="action" onClick={() => studio.vary(newSeed())}>
-        <WandSparkles aria-hidden="true" />
+        <SlidersHorizontal aria-hidden="true" />
         Vary
       </button>
       <button type="button" className="action" onClick={() => studio.shuffle(newSeed())}>
-        <Dices aria-hidden="true" />
+        <Shuffle aria-hidden="true" />
         Shuffle
       </button>
       {layout !== 'tabs' && (
@@ -440,7 +441,7 @@ export function App() {
               sideOffset={8}
               collisionPadding={8}
             >
-              <Popover.Popup className="popup">
+              <Popover.Popup className="popup save-popup">
                 <Popover.Title className="popup-title">Save</Popover.Title>
                 <SavePanel studio={studio} save={save} />
               </Popover.Popup>
@@ -490,7 +491,11 @@ export function App() {
             <RotateCcw aria-hidden="true" />
           </IconButton>
           <IconButton label="Hide controls" onClick={() => setBare(true)}>
-            <EyeOff aria-hidden="true" />
+            {layout === 'tabs' ? (
+              <PanelBottomClose aria-hidden="true" />
+            ) : (
+              <PanelRightClose aria-hidden="true" />
+            )}
           </IconButton>
           {layout !== 'tabs' && (
             <IconButton label="Full screen" onClick={enter}>
@@ -626,7 +631,7 @@ export function App() {
             <div className="overlay">
               {bare && (
                 <button ref={unhide} type="button" onClick={leave}>
-                  <Eye aria-hidden="true" />
+                  <PanelRightOpen aria-hidden="true" />
                   Show controls
                 </button>
               )}
