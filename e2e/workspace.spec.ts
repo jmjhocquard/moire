@@ -327,3 +327,49 @@ test('kept artworks that look the same are told apart', async ({ page }) => {
   await expect(kept).toHaveCount(2);
   await expect(page.locator('.kept .study', { hasText: 'Deep water' })).toBeFocused();
 });
+
+test('a panel leaves before the artwork is resized, once', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page);
+  const library = page.getByRole('navigation', { name: 'Library' });
+  await expect(library).toBeVisible();
+  await page.evaluate(() => {
+    const widths: number[] = [];
+    Object.assign(window, { widths });
+    new ResizeObserver(([entry]) => widths.push(entry?.contentRect.width ?? 0)).observe(
+      document.querySelector('.artwork') as Element,
+    );
+  });
+  await press(page, 'Library');
+  await expect(library).toHaveCount(0);
+  await press(page, 'Library');
+  await expect(library).toHaveAttribute('data-moves', 'in');
+  await page.waitForTimeout(300);
+  const widths = await page.evaluate(() => (window as unknown as { widths: number[] }).widths);
+  expect(widths).toEqual([736, 936, 736]);
+});
+
+test('the chosen mark slides for a pointer, not for keys or with reduced motion', async ({
+  page,
+}) => {
+  await open(page);
+  const forms = page.getByRole('radiogroup', { name: 'Form', exact: true });
+  /** How many marks and sliders are on their way right after a form is chosen. */
+  const moving = async (choose: () => Promise<void>) => {
+    await page.evaluate(() => {
+      const animate = Element.prototype.animate;
+      Object.assign(window, { slid: 0 });
+      Element.prototype.animate = function (...args) {
+        if (this.matches('.tile')) Object.assign(window, { slid: 1 });
+        return animate.apply(this, args);
+      };
+    });
+    await choose();
+    return page.evaluate(() => (window as unknown as { slid: number }).slid);
+  };
+  expect(await moving(() => forms.getByRole('radio', { name: 'Fold' }).click())).toBe(1);
+  expect(await moving(() => page.keyboard.press('ArrowRight'))).toBe(0);
+  await expect(forms.getByRole('radio', { name: 'Twist' })).toBeChecked();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await moving(() => forms.getByRole('radio', { name: 'Lens' }).click())).toBe(0);
+});

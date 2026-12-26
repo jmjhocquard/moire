@@ -1,5 +1,11 @@
 import { RotateCcw } from 'lucide-react';
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef } from 'react';
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useRef,
+} from 'react';
 import { type Range, snap } from '../engine/composition';
 import { NumberInput } from './NumberInput';
 import { travelOf, valueAt } from './scale';
@@ -60,6 +66,7 @@ export function Row(props: RowProps) {
   function take(event: PointerEvent<HTMLDivElement>) {
     if (hold.current) hold.current.moves = true;
     event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.dataset.held = 'true';
     input.current?.focus({ preventScroll: true });
     follow(event);
   }
@@ -87,6 +94,7 @@ export function Row(props: RowProps) {
     const far = Math.hypot(event.clientX - held.x, event.clientY - held.y);
     if (!held.moves && far < ACROSS) take(event);
     hold.current = null;
+    delete event.currentTarget.dataset.held;
   }
 
   /** The browser took the pointer over, for example to scroll. */
@@ -94,6 +102,7 @@ export function Row(props: RowProps) {
     const held = hold.current;
     if (held?.id !== event.pointerId) return;
     hold.current = null;
+    delete event.currentTarget.dataset.held;
     if (held.moves) onChange(held.from);
   }
 
@@ -152,18 +161,18 @@ export function Row(props: RowProps) {
           onChange={(event) => onChange(event.target.valueAsNumber)}
           onKeyDown={press}
         />
-        <div className="track" ref={track}>
+        <div className="track" ref={track} style={{ '--at': travel } as CSSProperties}>
           <span
             className="fill"
             style={{
-              left: `${Math.min(from, travel) * 100}%`,
-              width: `${Math.abs(travel - from) * 100}%`,
+              transform: `translateX(${Math.min(from, travel) * 100}%) scaleX(${Math.abs(travel - from)})`,
             }}
           />
           {origin !== value && (
             <span className="origin" style={{ left: `${travelOf(origin, range) * 100}%` }} />
           )}
-          <span className="thumb" style={{ left: `${travel * 100}%` }} />
+          <span className="vernier" />
+          <span className="thumb" />
         </div>
       </div>
       <span className="reading" data-unit={unit}>

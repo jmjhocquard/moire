@@ -5,6 +5,7 @@ import type { Composition } from '../engine/composition';
 import { CATEGORIES, type Category, categoryOf, STUDIES } from '../engine/studies';
 import { describeArtwork } from './copy';
 import { focusLater } from './focus';
+import type { Moves } from './motion';
 import { Picture } from './Picture';
 import { compositionOf, type Saved, useSaved } from './saved';
 import type { Studio } from './useStudio';
@@ -12,6 +13,7 @@ import type { Studio } from './useStudio';
 type Shelf = 'All' | Category | 'Kept';
 
 interface LibraryProps {
+  moves?: Moves | undefined;
   studio: Studio;
   /** The name to suggest for an artwork that is kept. */
   name: string;
@@ -111,7 +113,7 @@ function walk(event: KeyboardEvent<HTMLElement>) {
 
 /** Every study by kind, and the artworks kept in this browser. */
 export function Library(props: LibraryProps) {
-  const { studio, name, own: opened, isOwn, onPick, onMessage, ref } = props;
+  const { studio, name, own: opened, isOwn, onPick, onMessage, moves, ref } = props;
   const { composition } = studio;
   const study = isOwn ? null : studio.study;
   const saved = useSaved();
@@ -170,7 +172,7 @@ export function Library(props: LibraryProps) {
   }
 
   return (
-    <nav className="library" aria-label="Library" ref={ref}>
+    <nav className="library" aria-label="Library" ref={ref} {...moves}>
       <div className="library-tools">
         <label className="search">
           <Search aria-hidden="true" />

@@ -63,6 +63,8 @@ test('studies draw different artworks, identical after a reload', async ({ page 
   await press(page, 'Library');
   // Free fall moves, so the page opened with its timeline, which leaves the artwork less room.
   await press(page, 'Timeline');
+  // The artwork gets its size back once the timeline has left.
+  await expect(page.locator('.timeline')).toHaveCount(0);
   for (const [i, again] of (await read()).entries()) expectSame(again, first[i] as Thumbnail);
 });
 

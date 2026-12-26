@@ -1,6 +1,7 @@
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from 'react';
+import { useSlidingMark } from './motion';
 
 interface ChoiceProps<T extends string> {
   label: string;
@@ -27,6 +28,7 @@ export function Choice<T extends string>(props: ChoiceProps<T>) {
   const { label, value, options, onChange, across, onPoint } = props;
   const group = useRef<HTMLDivElement>(null);
   const isGallery = across !== undefined;
+  useSlidingMark(group, value);
 
   // In a strip the chosen picture may be out of sight when it appears, or after Undo.
   // biome-ignore lint/correctness/useExhaustiveDependencies: another value is another place.

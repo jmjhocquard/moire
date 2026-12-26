@@ -22,6 +22,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import {
+  type CSSProperties,
   type ReactNode,
   useCallback,
   useEffect,
@@ -40,6 +41,7 @@ import { Artwork } from './Artwork';
 import { fileStem, noteOf, titleOf } from './copy';
 import { type Target, targetOf } from './drag';
 import { Library } from './Library';
+import { print, usePresence } from './motion';
 import { createPlayhead } from './playhead';
 import { type SaveActions, SavePanel } from './SavePanel';
 import { type Shortcut, ShortcutHelp, useShortcuts } from './Shortcuts';
@@ -146,6 +148,12 @@ export function App() {
   const canMove = animated || !isEmpty;
   const moving = playing && canMove;
   const target = targetOf(wanted, composition);
+
+  const shownJump = useRef(jumps);
+  useLayoutEffect(() => {
+    if (shownJump.current !== jumps) print();
+    shownJump.current = jumps;
+  }, [jumps]);
 
   // On the root element, because popups are drawn outside the app.
   useLayoutEffect(() => {
@@ -324,6 +332,9 @@ export function App() {
     if (layout === 'stack' && !libraryOpen) setShowsTimeline(false);
     setShowsLibrary(!libraryOpen);
   };
+  // Below the artwork one takes the place of the other, which would make room for both on the way.
+  const shelfMoves = usePresence(!bare && layout !== 'tabs' && libraryOpen, layout === 'side');
+  const timelineMoves = usePresence(!bare && layout !== 'tabs' && showsTimeline, layout === 'side');
   const shortcuts: Shortcut[] = [
     { key: ' ', cap: 'Space', name: 'Play or pause', run: toggleMotion },
     { key: 'v', name: 'Vary', run: () => studio.vary(newSeed()) },
@@ -430,6 +441,11 @@ export function App() {
     cancel: () => job.current?.abort(),
   };
 
+  const said =
+    notice.text ||
+    (tracing && 'Tracing the SVG…') ||
+    (progress !== null && 'Saving. You can go on meanwhile.');
+
   const vary = () => studio.vary(newSeed());
   const shuffle = () => studio.shuffle(newSeed());
 
@@ -446,7 +462,11 @@ export function App() {
         Shuffle
       </button>
       <Popover.Root>
-        <Popover.Trigger className="action solid">
+        <Popover.Trigger
+          className="action solid"
+          data-busy={progress !== null || undefined}
+          style={{ '--progress': progress ?? 0 } as CSSProperties}
+        >
           <Download aria-hidden="true" />
           {saving}
         </Popover.Trigger>
@@ -546,6 +566,7 @@ export function App() {
         studio.openArtwork(made);
       }}
       onMessage={setMessage}
+      moves={layout === 'tabs' ? undefined : shelfMoves.moves}
     />
   );
 
@@ -608,7 +629,6 @@ export function App() {
         className="app"
         data-layout={layout}
         data-bare={bare || undefined}
-        data-library={(!bare && libraryOpen) || undefined}
         data-composition={encode(composition)}
       >
         <main className="sheet">
@@ -627,20 +647,22 @@ export function App() {
             onEnd={hold}
           />
           <p ref={status} className="status" role="status">
-            {notice.text ||
-              (tracing && 'Tracing the SVG…') ||
-              (progress !== null && 'Saving. You can go on meanwhile.')}
-            {notice.undo && (
-              <button
-                type="button"
-                className="link"
-                onClick={() => {
-                  notice.undo?.();
-                  setNotice({ text: '' });
-                }}
-              >
-                Undo
-              </button>
+            {said && (
+              <span key={said} className="toast">
+                {said}
+                {notice.undo && (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => {
+                      notice.undo?.();
+                      setNotice({ text: '' });
+                    }}
+                  >
+                    Undo
+                  </button>
+                )}
+              </span>
             )}
           </p>
           {isBrandHidden && (
@@ -671,9 +693,13 @@ export function App() {
         </main>
         {!bare && layout !== 'tabs' && (
           <>
-            {libraryOpen && shelf}
+            {shelfMoves.present && shelf}
             <div className="shelf-below">
-              {showsTimeline && timeline}
+              {timelineMoves.present && (
+                <div className="drawer" {...timelineMoves.moves}>
+                  {timeline}
+                </div>
+              )}
               {dock}
             </div>
             <section className="panel" aria-label="Controls">
@@ -734,6 +760,7 @@ export function App() {
               </Tabs.Panel>
             </div>
             <Tabs.List className="tabs">
+              <Tabs.Indicator className="tab-line" />
               <Tabs.Tab value="studies" className="tab">
                 <Images aria-hidden="true" />
                 Library

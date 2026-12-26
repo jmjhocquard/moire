@@ -1,5 +1,5 @@
 import { Clapperboard, FileCode2, ImageDown, Link2, X } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import { PNG_SIZES, type PngSize, pixelsFor } from '../engine/export';
 import {
   canFilm,
@@ -114,6 +114,8 @@ function MakeButton({ save, disabled = false, onMake, icon, children }: MakeButt
     <button
       type="button"
       className={busy ? 'button' : 'button solid'}
+      data-busy={busy || undefined}
+      style={{ '--progress': save.progress ?? 0 } as CSSProperties}
       disabled={!busy && disabled}
       onClick={busy ? save.cancel : onMake}
     >
