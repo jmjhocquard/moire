@@ -17,7 +17,7 @@ export function KeyButton({ studio, paths, name, onSelect }: KeyButtonProps) {
   const { composition, playhead, editWhole } = studio;
   const position = useSyncExternalStore(playhead.followCalmly, playhead.calm);
   const [path] = paths;
-  if (!path || paths.some((item) => !kindOf(item, composition))) return <span />;
+  if (!path || paths.some((item) => !kindOf(item, composition))) return null;
   const tracks = paths.map((item) => trackOf(composition, item));
   const wavy = tracks.some((track) => track?.wave);
   const onKey = !wavy && tracks.every((track) => keyAt(track, position));

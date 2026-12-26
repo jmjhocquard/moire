@@ -109,7 +109,8 @@ export function Row(props: RowProps) {
   }
 
   return (
-    <div className="row" data-marked={mark ? true : undefined}>
+    <div className="row">
+      {mark}
       {onReset ? (
         <button
           type="button"
@@ -173,7 +174,6 @@ export function Row(props: RowProps) {
           onCommit={onChange}
         />
       </span>
-      {mark}
     </div>
   );
 }

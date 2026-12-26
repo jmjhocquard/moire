@@ -106,7 +106,8 @@ function Heading({ name, chosen, hint }: { name: string; chosen: string; hint: s
 /** Where the center sits, and whether dragging the artwork moves it. */
 function Position({ subject, x, y, active, onActivate, onChange, mark }: PositionProps) {
   return (
-    <div className="row position" data-marked={mark ? true : undefined}>
+    <div className="row position">
+      {mark}
       <span className="row-label" aria-hidden="true">
         Position
       </span>
@@ -135,7 +136,6 @@ function Position({ subject, x, y, active, onActivate, onChange, mark }: Positio
           onCommit={(next) => onChange({ y: next })}
         />
       </span>
-      {mark}
     </div>
   );
 }
@@ -417,8 +417,6 @@ export function PlateColor({ studio, id, onKey }: ColorProps & { id: PlateId }) 
   return (
     <div className="plate-color">
       <div className="color-row">
-        <span aria-hidden="true">Inks</span>
-        <Inks id={id} composition={composition} onChange={(change) => editPlate(id, change)} />
         {onKey && (
           <KeyButton
             studio={studio}
@@ -427,6 +425,8 @@ export function PlateColor({ studio, id, onKey }: ColorProps & { id: PlateId }) 
             onSelect={onKey}
           />
         )}
+        <span aria-hidden="true">Inks</span>
+        <Inks id={id} composition={composition} onChange={(change) => editPlate(id, change)} />
       </div>
       {plate.pattern === 'cubes' && plate.tone === 'turns' && plate.inks.length > 3 && (
         <p className="hint">A cube has three faces, so only its first three inks are printed.</p>
@@ -503,20 +503,8 @@ export function ColorSection({ studio, onKey, children }: ColorProps & { childre
   const colors = usedColors(composition);
   return (
     <section className="section" aria-label="Color">
-      <div className="section-head centered">
+      <div className="section-head">
         <h3>Color</h3>
-        <div className="background">
-          <span aria-hidden="true">Background</span>
-          <Ink
-            subject="Background"
-            value={composition.ground}
-            used={colors}
-            onChange={(ground) => edit('ground', (current) => ({ ...current, ground }))}
-          />
-          {onKey && (
-            <KeyButton studio={studio} paths={['ground']} name="the background" onSelect={onKey} />
-          )}
-        </div>
       </div>
       <div className="palettes">
         {PALETTES.map((palette) => {
@@ -540,6 +528,19 @@ export function ColorSection({ studio, onKey, children }: ColorProps & { childre
             </button>
           );
         })}
+      </div>
+      <div className="color-row">
+        {onKey && (
+          <KeyButton studio={studio} paths={['ground']} name="the background" onSelect={onKey} />
+        )}
+        <span aria-hidden="true">Background</span>
+        <Ink
+          subject="Background"
+          value={composition.ground}
+          used={colors}
+          onChange={(ground) => edit('ground', (current) => ({ ...current, ground }))}
+          withCode
+        />
       </div>
       {children}
     </section>
