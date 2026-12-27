@@ -11,7 +11,10 @@ const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** What is done with the keyboard comes often and in quick succession, so it is not animated. */
 const isStill = () => reduced.matches || document.documentElement.dataset.by === 'keyboard';
 
-/** Notes on the root element whether the last input came from the keyboard or from a pointer. */
+/**
+ * Notes on the root element whether the last input came from the keyboard or from a pointer, and brings
+ * what gets focus from the keyboard into full view.
+ */
 export function watchInput(): void {
   const note = (by: 'keyboard' | 'pointer') => () => {
     const { dataset } = document.documentElement;
@@ -20,6 +23,11 @@ export function watchInput(): void {
   // Before anything answers to them.
   window.addEventListener('keydown', note('keyboard'), true);
   window.addEventListener('pointerdown', note('pointer'), true);
+  // Firefox leaves what gets focus where it is as soon as a part of it shows, even below a bar.
+  window.addEventListener('focusin', ({ target }) => {
+    if (document.documentElement.dataset.by !== 'keyboard' || !(target instanceof Element)) return;
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
 }
 
 let printing = 0;

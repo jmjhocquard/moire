@@ -401,7 +401,7 @@ test('a held key acts once, except on sliders', async ({ page }) => {
   expect((await composition(page)).form.amount).toBe(amount + 6);
 });
 
-test('study pictures survive a change of zoom', async ({ page }) => {
+test('study pictures survive a change of zoom', async ({ page, browserName }) => {
   await open(page);
   const blank = () =>
     page.locator('.study canvas').evaluateAll((canvases) => {
@@ -417,10 +417,21 @@ test('study pictures survive a change of zoom', async ({ page }) => {
     });
   await expect.poll(blank, { timeout: 15_000 }).toBe(0);
   const width = await page.locator('.study canvas').first().getAttribute('width');
-  await page.evaluate(() => {
-    Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
-  });
-  await type(page, 'Form height value', '50');
+  if (browserName === 'chromium') {
+    // What a zoom to 110% does: more pixels for each pixel of the page, and a smaller window.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width: 1309,
+      height: 818,
+      deviceScaleFactor: 1.1,
+      mobile: false,
+    });
+  } else {
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
   await expect(page.locator('.study canvas').first()).not.toHaveAttribute('width', width ?? '');
   await expect.poll(blank, { timeout: 15_000 }).toBe(0);
 });

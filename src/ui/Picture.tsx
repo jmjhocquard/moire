@@ -2,6 +2,7 @@ import glyphs from 'virtual:glyphs';
 import { type CSSProperties, useEffect, useRef } from 'react';
 import type { Composition, FormKind, Pattern } from '../engine/composition';
 import { drawPicture } from './pictures';
+import { useDensity } from './useMedia';
 
 interface PictureProps {
   composition: Composition;
@@ -29,7 +30,7 @@ function whenNear(element: Element, act: () => void): () => void {
 /** A small, still rendering of a composition, drawn once it comes into view. */
 export function Picture({ composition, width, height, zoom = 1, position = 0 }: PictureProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  const ratio = useDensity();
   const across = Math.round(width * ratio);
   const down = Math.round(height * ratio);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new size clears the canvas.

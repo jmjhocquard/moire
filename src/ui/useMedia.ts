@@ -29,3 +29,27 @@ export const useRoom = () => useMedia('(min-width: 1240px)');
 
 /** Fingers, which need larger targets than a mouse. */
 export const useTouch = () => useMedia('(pointer: coarse)');
+
+function watchDensity(notify: () => void): () => void {
+  let media: MediaQueryList;
+  const watch = () => {
+    media = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    media.addEventListener('change', change, { once: true });
+  };
+  const change = () => {
+    watch();
+    notify();
+  };
+  watch();
+  // A zoom also changes the size of the window. A move to another screen may not.
+  window.addEventListener('resize', notify);
+  return () => {
+    media.removeEventListener('change', change);
+    window.removeEventListener('resize', notify);
+  };
+}
+
+/** Pixels of the screen for each pixel of the page. More than two make no visible difference. */
+export const density = () => Math.min(2, window.devicePixelRatio || 1);
+
+export const useDensity = () => useSyncExternalStore(watchDensity, density);
