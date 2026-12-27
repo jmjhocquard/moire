@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.3.0 (2026-12-27)
+
+The same instrument with a calmer, more exact interface. Studies, links, files and the maths behind them
+are those of 1.2.0.
+
+### New
+
+- **A design with rules,** written down in [DESIGN.md](DESIGN.md): a solid ground marks a chosen picture, a
+  line a chosen word, a diamond a key on the timeline, and a hollow square something that is off
+- **A vernier under every slider that is held.** Two scales, one a tenth finer than the other, meet at a
+  place that runs ten times as far as the hand
+- **The interface answers.** The mark of what is chosen slides to its new place, sliders travel to the values
+  of a new artwork, panels come from their edge, and every control answers to a pointer and a press.
+  Nothing is animated from the keyboard, and nothing travels where the system asks for less motion
+- **On phones,** Vary, Shuffle and Play stand on the artwork in every tab, the Save buttons stay in view, and
+  the help explains the gestures
+- What is taken off the timeline can be put back with Undo in the message about it
+
+### Changed
+
+- Every setting keeps to the same columns, and the buttons for keys stand in the margin, so nothing moves
+  when the timeline opens
+- A motion is edited in two lines below its lanes, which keep their size. The curve opens in a popup
+- With a finger, forms and patterns are larger pictures in a strip to swipe, with their names. With a mouse
+  the heading names the one under the pointer
+- Every choice in the Save panel has a name beside it
+
+### Fixed
+
+- A swipe that starts on a slider scrolls the page, and no longer changes the artwork
+- On phones held sideways, controls stay clear of the notch
+- At 400% zoom the tab bar no longer covers what has focus
+- In high contrast modes the whole interface takes the reader's colors, timeline and curves included
+- Stronger contrast for number fields, the chosen line of a menu, tracks that are not in use and switches
+  that are off, and larger targets for fingers
+- With reduced motion, a new palette no longer starts hundreds of transitions
+
+### Faster
+
+- The pictures of forms and patterns are drawn when the app is built, so they are there at once, and the
+  library shows its first pictures sooner
+- One step of a slider takes about half the work of 1.2.0 to show, because only what changes is drawn again
+
 ## 1.2.0 (2026-12-24)
 
 ### New
