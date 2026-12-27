@@ -36,8 +36,7 @@ are those of 1.2.0.
 - In high contrast modes the whole interface takes the reader's colors, timeline and curves included
 - Stronger contrast for number fields, the chosen line of a menu, tracks that are not in use and switches
   that are off, and larger targets for fingers
-- With reduced motion, panels and sliders no longer travel, and a new palette no longer starts hundreds of
-  transitions
+- With reduced motion, a new palette no longer starts hundreds of transitions
 - The library keeps its search and its filter when it is closed or another tab is opened
 - Moiré says so when a link cannot be read, when the library is full, when a kept artwork cannot be renamed
   or deleted, and when the shortcut for keys has nothing to act on
