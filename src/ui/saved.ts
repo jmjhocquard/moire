@@ -11,7 +11,7 @@ export interface Saved {
 }
 
 const KEY = 'moire.saved';
-const MOST = 200;
+export const MOST = 200;
 const listeners = new Set<() => void>();
 /** `others` are entries that this version cannot read. They stay where they are. */
 let known: { text: string | null; list: Saved[]; others: unknown[] } = {
@@ -94,9 +94,10 @@ export function useSaved() {
   const list = useSyncExternalStore(subscribe, load);
   return {
     list,
-    add: useCallback((name: string, composition: Composition) => {
+    add: useCallback((name: string, composition: Composition): 'kept' | 'full' | 'refused' => {
+      if (load().length >= MOST) return 'full';
       const item = { id: crypto.randomUUID(), name, code: encode(composition) };
-      return load().length < MOST && store([item, ...load()]);
+      return store([item, ...load()]) ? 'kept' : 'refused';
     }, []),
     rename: useCallback(
       (id: string, name: string) =>

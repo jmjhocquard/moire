@@ -36,6 +36,7 @@ let printing = 0;
  * not: every element inherits them, and working out all styles in each frame took four times as long.
  */
 export function print(): void {
+  if (reduced.matches) return;
   const { dataset } = document.documentElement;
   dataset.print = 'true';
   clearTimeout(printing);

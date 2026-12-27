@@ -594,6 +594,14 @@ select {
   font-size: min(var(--largest), calc(160cqw / var(--letters)));
 }
 
+/* Too long to stay readable on one line, so it is cut short. Screen readers and the tooltip have it all. */
+.title[data-long] span[aria-hidden] {
+  font-size: max(0.9375rem, min(var(--largest), calc(160cqw / var(--letters))));
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .title span span {
   display: inline-block;
   font-stretch: calc(var(--width) * 1%);
@@ -2543,10 +2551,17 @@ kbd {
     translate: none;
   }
 
-  .toast,
-  .library,
-  .drawer {
-    animation-name: appear;
+  /* What comes from an edge appears in its place, whichever rule asks for it. */
+  @keyframes from-below {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes from-left {
+    from {
+      opacity: 0;
+    }
   }
 
   :is(button, .picture, .tile, svg):nth-child(n) {

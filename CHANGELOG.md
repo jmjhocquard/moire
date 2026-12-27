@@ -25,7 +25,8 @@ are those of 1.2.0.
 - A motion is edited in two lines below its lanes, which keep their size. The curve opens in a popup
 - With a finger, forms and patterns are larger pictures in a strip to swipe, with their names. With a mouse
   the heading names the one under the pointer
-- Every choice in the Save panel has a name beside it
+- Every choice in the Save panel has a name beside it, and on phones the preview is smaller, so that more
+  of them fit above the buttons
 
 ### Fixed
 
@@ -35,13 +36,19 @@ are those of 1.2.0.
 - In high contrast modes the whole interface takes the reader's colors, timeline and curves included
 - Stronger contrast for number fields, the chosen line of a menu, tracks that are not in use and switches
   that are off, and larger targets for fingers
-- With reduced motion, a new palette no longer starts hundreds of transitions
+- With reduced motion, panels and sliders no longer travel, and a new palette no longer starts hundreds of
+  transitions
+- The library keeps its search and its filter when it is closed or another tab is opened
+- Moiré says so when a link cannot be read, when the library is full, when a kept artwork cannot be renamed
+  or deleted, and when the shortcut for keys has nothing to act on
+- Long names of kept artworks stay readable in the title
 
 ### Faster
 
 - The pictures of forms and patterns are drawn when the app is built, so they are there at once, and the
   library shows its first pictures sooner
-- One step of a slider takes about half the work of 1.2.0 to show, because only what changes is drawn again
+- In a wide window, one step of a slider takes the interface about half as long as in 1.2.0, because only
+  what changes is drawn again. On phones, which show fewer controls at once, it takes about as long as before
 
 ## 1.2.0 (2026-12-24)
 

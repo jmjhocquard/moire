@@ -65,6 +65,46 @@ test('the library is as it was left when it comes back', async ({ page }) => {
   expect(await page.locator('.study').allTextContents()).toEqual(found);
 });
 
+test('a long name stays readable, and its full text at hand', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'sonar');
+  await press(page, 'Keep');
+  await press(page, 'Rename or delete Sonar');
+  const name = 'The harbor at Whitby early one morning';
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.keyboard.press('Enter');
+  await page.locator('.kept .study').click();
+  const title = page.getByRole('heading', { name: name });
+  await expect(title).toHaveAttribute('title', name);
+  const size = await title
+    .locator('[aria-hidden]')
+    .evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  expect(size).toBeGreaterThanOrEqual(14);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('keeping, renaming and deleting say so when they fail', async ({ page }) => {
+  await open(page, 'sonar');
+  await press(page, 'Keep');
+  await page.evaluate(() => {
+    const [item] = JSON.parse(localStorage.getItem('moire.saved') ?? '[]');
+    const many = Array.from({ length: 200 }, (_, i) => ({ ...item, id: `${i}`, name: `No. ${i}` }));
+    localStorage.setItem('moire.saved', JSON.stringify(many));
+  });
+  await page.reload();
+  await press(page, 'Keep');
+  await expect(page.getByRole('status')).toContainText('The library holds 200 kept artworks.');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    };
+  });
+  await press(page, 'Rename or delete No. 0');
+  await page.getByLabel('Name', { exact: true }).fill('Harbor');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status')).toContainText('did not let the page change what is kept');
+});
+
 test('keeping says so when the browser stores nothing', async ({ page }) => {
   await page.addInitScript(() => {
     Storage.prototype.setItem = () => {

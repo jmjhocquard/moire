@@ -179,6 +179,9 @@ a Mac or iPhone, and no screen reader has been used to test this version.** The 
 that screen readers rely on are checked by the tests and with axe. High contrast colors are simulated
 too.
 
+Zooming the page works up to 400%. Enlarging only the text, which some browsers offer, works up to about
+150%. Beyond that, the controls leave too little room for the artwork.
+
 WebGL 2 draws the screen. Without it, Moiré traces each picture instead, which is much slower and leaves
 out grain and transparent backgrounds. Videos need WebCodecs.
 

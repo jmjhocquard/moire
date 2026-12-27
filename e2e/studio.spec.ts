@@ -643,6 +643,34 @@ test('motion respects reduced motion', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('half speed');
   await press(page, 'Pause');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  /** What has started to change its place or size, right after a press. */
+  const travels = (name: string) =>
+    page.getByRole('button', { name, exact: true }).evaluate(async (button) => {
+      // As a pointer would, since nothing is animated for the keyboard.
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true }));
+      button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, isPrimary: true }));
+      (button as HTMLElement).click();
+      const found = new Set<string>();
+      for (let i = 0; i < 6; i++) {
+        await new Promise(requestAnimationFrame);
+        for (const { effect } of document.getAnimations()) {
+          if (!(effect instanceof KeyframeEffect)) continue;
+          const changes = effect.getKeyframes().flatMap((frame) => Object.keys(frame));
+          if (!changes.some((name) => /^(transform|translate|scale|left|top)$/.test(name)))
+            continue;
+          found.add(`${effect.target?.className}: ${changes}`);
+        }
+      }
+      return [...found];
+    });
+  for (const name of ['Library', 'Library', 'Timeline', 'Timeline', 'Vary', 'Shuffle']) {
+    expect(await travels(name), name).toEqual([]);
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect((await travels('Vary')).length).toBeGreaterThan(0);
+  await page.waitForTimeout(400);
+  await travels('Library');
+  expect((await travels('Library')).length).toBeGreaterThan(0);
 });
 
 test('controls can be hidden and brought back', async ({ page }) => {

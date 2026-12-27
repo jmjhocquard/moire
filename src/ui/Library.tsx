@@ -16,7 +16,7 @@ import { describeArtwork } from './copy';
 import { focusLater } from './focus';
 import type { Moves } from './motion';
 import { Picture } from './Picture';
-import { compositionOf, type Saved, useSaved } from './saved';
+import { compositionOf, MOST, type Saved, useSaved } from './saved';
 
 type Shelf = 'All' | Category | 'Kept';
 
@@ -43,6 +43,8 @@ interface LibraryProps {
   onMessage(text: string, undo?: () => void): void;
   ref?: Ref<HTMLElement>;
 }
+
+const UNCHANGED = 'This browser did not let the page change what is kept.';
 
 const wordsOf = (name: string, note: string, composition: Composition) =>
   `${name} ${note} ${describeArtwork(composition)}`.toLowerCase();
@@ -167,7 +169,10 @@ export const Library = memo(function Library(props: LibraryProps) {
   function remove(item: Saved) {
     const at = saved.list.indexOf(item);
     const shown = own.findIndex((other) => other.item === item);
-    if (!saved.remove(item.id)) return;
+    if (!saved.remove(item.id)) {
+      onMessage(UNCHANGED);
+      return;
+    }
     onMessage(`Deleted ${item.name}.`, () => {
       saved.restore(item, at);
       // The button that was pressed goes away, and the artwork may be out of sight.
@@ -213,13 +218,16 @@ export const Library = memo(function Library(props: LibraryProps) {
           type="button"
           className="tool"
           onClick={() => {
-            const done = saved.add(name, latest());
+            const result = saved.add(name, latest());
             // Otherwise nothing would show that it is there.
-            if (done) onFilter({ text: '', shelf: shelf === 'All' ? 'All' : 'Kept' });
+            if (result === 'kept') onFilter({ text: '', shelf: shelf === 'All' ? 'All' : 'Kept' });
             onMessage(
-              done
-                ? `Kept ${name} in this browser, under Kept.`
-                : 'This browser does not let the page store anything. Copy the link instead.',
+              {
+                kept: `Kept ${name} in this browser, under Kept.`,
+                full: `The library holds ${MOST} kept artworks. Delete one first, or copy the link.`,
+                refused:
+                  'This browser does not let the page store anything. Copy the link instead.',
+              }[result],
             );
           }}
         >
@@ -243,7 +251,9 @@ export const Library = memo(function Library(props: LibraryProps) {
             </button>
             <SavedMenu
               item={item}
-              onRename={(next) => saved.rename(item.id, next)}
+              onRename={(next) => {
+                if (!saved.rename(item.id, next)) onMessage(UNCHANGED);
+              }}
               onDelete={() => remove(item)}
             />
           </div>
