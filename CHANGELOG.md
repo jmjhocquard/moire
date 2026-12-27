@@ -38,8 +38,8 @@ are those of 1.2.0.
   that are off, and larger targets for fingers
 - With reduced motion, a new palette no longer starts hundreds of transitions
 - The library keeps its search and its filter when it is closed or another tab is opened
-- Moiré says so when a link cannot be read, when the library is full, when a kept artwork cannot be renamed
-  or deleted, and when the shortcut for keys has nothing to act on
+- Moiré says so when it is opened with a link that it cannot read at all, when the library is full, when a
+  kept artwork cannot be renamed or deleted, and when the shortcut for keys has nothing to act on
 - Long names of kept artworks stay readable in the title
 
 ### Faster
