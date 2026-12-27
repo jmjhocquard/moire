@@ -1,6 +1,7 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import glyphs from 'virtual:glyphs';
+import { type CSSProperties, useEffect, useRef } from 'react';
 import type { Composition, FormKind, Pattern } from '../engine/composition';
-import { drawPicture, glyph } from './pictures';
+import { drawPicture } from './pictures';
 
 interface PictureProps {
   composition: Composition;
@@ -58,19 +59,7 @@ export function Picture({ composition, width, height, zoom = 1, position = 0 }: 
   );
 }
 
-export function Glyph({ name }: { name: FormKind | Pattern }) {
-  const [mask, setMask] = useState('');
-  useEffect(() => {
-    let current = true;
-    glyph(name).then((image) => current && setMask(image), console.error);
-    return () => {
-      current = false;
-    };
-  }, [name]);
-  return (
-    <span
-      className="glyph"
-      style={{ '--mask': mask || 'linear-gradient(#0002, #0002)' } as CSSProperties}
-    />
-  );
-}
+/** The picture of a form or pattern, as a mask, so that style sheets can color it. */
+export const Glyph = ({ name }: { name: FormKind | Pattern }) => (
+  <span className="glyph" style={{ '--mask': `url(${glyphs[name]})` } as CSSProperties} />
+);
