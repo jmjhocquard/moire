@@ -2230,7 +2230,20 @@ kbd {
   border: 1px solid var(--line);
 }
 
-/* The artwork itself is in view beside it, and the choices need the room. */
+/* The artwork itself is in view above it, and all choices should be too. */
+.pocket .save-preview {
+  min-height: 3rem;
+  margin-block: 0;
+}
+
+.pocket .save-preview .picture {
+  width: auto;
+  max-width: 5rem;
+  height: 3rem;
+  object-fit: contain;
+}
+
+/* The choices need all of the room. */
 @media (max-height: 29rem) {
   .save-preview {
     min-height: 0;
@@ -2323,6 +2336,16 @@ kbd {
   margin-bottom: -1rem;
   padding: 0.5rem 0 1rem;
   background: var(--ground);
+}
+
+/* What passes below them fades, which shows that there is more. */
+.pages .save-actions::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: 0.75rem;
+  background: linear-gradient(transparent, var(--ground));
+  pointer-events: none;
 }
 
 .pages .save-actions .button {

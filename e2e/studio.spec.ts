@@ -539,6 +539,7 @@ test('vary keeps the idea and changes the details', async ({ page }) => {
 test('addresses follow the artwork, and broken ones open the first study', async ({ page }) => {
   await open(page, 'not-a-study');
   await expect(page.getByRole('heading', { name: 'Tidewater' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('This link could not be read');
   await page.evaluate(() => {
     window.location.hash = 'kiln';
   });

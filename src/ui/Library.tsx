@@ -1,6 +1,15 @@
 import { Popover } from '@base-ui/react/popover';
 import { BookmarkPlus, Ellipsis, Search, Trash2 } from 'lucide-react';
-import { type KeyboardEvent, memo, type Ref, useMemo, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type KeyboardEvent,
+  memo,
+  type Ref,
+  type SetStateAction,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Composition } from '../engine/composition';
 import { CATEGORIES, type Category, categoryOf, STUDIES, type Study } from '../engine/studies';
 import { describeArtwork } from './copy';
@@ -11,7 +20,15 @@ import { compositionOf, type Saved, useSaved } from './saved';
 
 type Shelf = 'All' | Category | 'Kept';
 
+/** What the library shows. The app keeps it, since the library comes and goes. */
+export interface Filter {
+  shelf: Shelf;
+  text: string;
+}
+
 interface LibraryProps {
+  filter: Filter;
+  onFilter: Dispatch<SetStateAction<Filter>>;
   moves?: Moves | undefined;
   /** The study that is open, unless an artwork kept here is. */
   study: Study | null;
@@ -115,9 +132,9 @@ function walk(event: KeyboardEvent<HTMLElement>) {
 /** Every study by kind, and the artworks kept in this browser. Nothing here follows a slider. */
 export const Library = memo(function Library(props: LibraryProps) {
   const { study, onStudy, latest, name, own: opened, onPick, onMessage, moves, ref } = props;
+  const { filter, onFilter } = props;
+  const { shelf, text } = filter;
   const saved = useSaved();
-  const [shelf, setShelf] = useState<Shelf>('All');
-  const [text, setText] = useState('');
   const kept = useMemo(
     () =>
       saved.list.flatMap((item) => {
@@ -180,13 +197,13 @@ export const Library = memo(function Library(props: LibraryProps) {
             aria-label="Search the library"
             placeholder="Search"
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => onFilter({ shelf, text: event.target.value })}
           />
         </label>
         <select
           aria-label="Kind of artwork"
           value={shelf}
-          onChange={(event) => setShelf(event.target.value as Shelf)}
+          onChange={(event) => onFilter({ text, shelf: event.target.value as Shelf })}
         >
           {(['All', ...CATEGORIES, 'Kept'] as Shelf[]).map((value) => (
             <option key={value}>{value}</option>
@@ -197,9 +214,8 @@ export const Library = memo(function Library(props: LibraryProps) {
           className="tool"
           onClick={() => {
             const done = saved.add(name, latest());
-            if (done) setText('');
             // Otherwise nothing would show that it is there.
-            if (done && shelf !== 'All') setShelf('Kept');
+            if (done) onFilter({ text: '', shelf: shelf === 'All' ? 'All' : 'Kept' });
             onMessage(
               done
                 ? `Kept ${name} in this browser, under Kept.`

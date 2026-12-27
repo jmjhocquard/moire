@@ -435,6 +435,15 @@ test('focus goes on to what is left when a key or a track is taken away', async 
   await expect(page.getByRole('button', { name: 'Add a setting' })).toBeFocused();
 });
 
+test('the shortcut for keys says why it does nothing', async ({ page }) => {
+  await open(page, 'tidewater');
+  await page.keyboard.press('k');
+  await expect(page.getByRole('status')).toContainText('Nothing is on the timeline yet.');
+  await open(page, 'free-fall');
+  await page.keyboard.press('k');
+  await expect(page.getByRole('status')).toContainText('is a wave, which has no keys.');
+});
+
 test('choosing a key moves nothing, and a removed motion can be put back', async ({ page }) => {
   await open(page, 'breathing-room');
   const boxes = () =>
@@ -614,7 +623,7 @@ test('a save can be canceled from a still artwork made meanwhile', async ({ page
   await page.keyboard.press('Escape');
   await press(page, 'Shuffle');
   await page.getByRole('button', { name: /^Saving/ }).click();
-  await expect(page.getByText('This artwork stands still.')).toBeVisible();
+  await expect(page.getByText('This artwork has no motion on the timeline to save.')).toBeVisible();
   await page.getByRole('button', { name: /^Cancel/ }).click();
   await expect(page.getByRole('button', { name: /^Cancel/ })).toHaveCount(0);
 });

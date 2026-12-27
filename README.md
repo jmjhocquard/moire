@@ -156,7 +156,7 @@ Press <kbd>?</kbd> for the full list. Shortcuts that are a single letter can be 
 | <kbd>V</kbd>, <kbd>S</kbd>                                                   | Vary, Shuffle                                |
 | <kbd>[</kbd>, <kbd>]</kbd>                                                   | Previous and next study                      |
 | <kbd>L</kbd>, <kbd>T</kbd>, <kbd>H</kbd>                                     | Show or hide the library, timeline, controls |
-| <kbd>K</kbd>                                                                 | Add or remove a key of the chosen setting    |
+| <kbd>K</kbd>                                                                 | Add or remove a key of the chosen track      |
 | <kbd>F</kbd>                                                                 | Full screen                                  |
 | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Z</kbd>, with <kbd>Shift</kbd>             | Undo, redo                                   |
 | Arrow keys, with <kbd>Shift</kbd> or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> | Move a slider by one step, or by ten         |

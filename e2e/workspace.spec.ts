@@ -54,6 +54,17 @@ test('an artwork is kept in this browser, and can be renamed and deleted', async
   await expect(page.getByText('Nothing kept yet.')).toBeVisible();
 });
 
+test('the library is as it was left when it comes back', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'bathysphere');
+  await page.getByRole('searchbox', { name: 'Search the library' }).fill('spiral');
+  const found = await page.locator('.study').allTextContents();
+  await page.getByRole('tab', { name: 'Form' }).click();
+  await page.getByRole('tab', { name: 'Library' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search the library' })).toHaveValue('spiral');
+  expect(await page.locator('.study').allTextContents()).toEqual(found);
+});
+
 test('keeping says so when the browser stores nothing', async ({ page }) => {
   await page.addInitScript(() => {
     Storage.prototype.setItem = () => {

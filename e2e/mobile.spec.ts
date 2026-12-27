@@ -208,6 +208,15 @@ test('touch targets are at least 44 pixels high', async ({ page }) => {
   expect(seen.reduce((sum, count) => sum + count)).toBeGreaterThan(60);
 });
 
+test('every choice for a picture is in view above the buttons', async ({ page }) => {
+  await open(page, 'bathysphere');
+  await page.getByRole('tab', { name: 'Save' }).click();
+  const actions = await page.locator('.save-actions').boundingBox();
+  const last = await page.getByRole('radiogroup', { name: 'Background' }).boundingBox();
+  if (!actions || !last) throw new Error('Nothing to measure');
+  expect(last.y + last.height).toBeLessThanOrEqual(actions.y + 0.5);
+});
+
 test('nothing overlaps on the narrowest phones, while it moves or saves', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   await open(page, 'free-fall');

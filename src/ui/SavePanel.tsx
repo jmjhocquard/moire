@@ -260,7 +260,9 @@ function FilmPanel({ studio, save }: PanelProps) {
     };
     return (
       <div className="film-empty">
-        <p>This artwork stands still. Give it a motion first, on the timeline or with one press.</p>
+        <p>
+          This artwork has no motion on the timeline to save. Make one there, or with one press.
+        </p>
         <button type="button" className="button" onClick={start}>
           Let it drift
         </button>

@@ -167,7 +167,7 @@ export const FINISH_FIELDS: Field<FinishKey>[] = [
 
 /** A setting by its path in the timeline, for example "Plate B ink 2". */
 export function pathName(path: string, composition: Composition): string {
-  if (path === 'moment') return 'Moment of the form';
+  if (path === 'moment') return 'Form drift';
   if (path === 'ground') return 'Background';
   const [group = '', key = '', index] = path.split('.');
   const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);

@@ -35,13 +35,14 @@ import {
 import { type Composition, MAX_SEED, PLATE_IDS, type PlateId } from '../engine/composition';
 import { download, pngBlob, svgBlob, traceSvg } from '../engine/export';
 import { FilmError, film } from '../engine/film';
+import { decode } from '../engine/share';
 import { STUDIES } from '../engine/studies';
 import { evaluate, isAnimated, toggleKeys, trackOf } from '../engine/timeline';
 import { Artwork } from './Artwork';
-import { fileStem, noteOf, titleOf } from './copy';
+import { fileStem, noteOf, pathName, titleOf } from './copy';
 import { type Target, targetOf } from './drag';
 import { Keying } from './KeyButton';
-import { Library } from './Library';
+import { type Filter, Library } from './Library';
 import { print, usePresence } from './motion';
 import { createPlayhead } from './playhead';
 import { type SaveActions, SavePanel } from './SavePanel';
@@ -118,7 +119,14 @@ export function App() {
   const [wanted, setWanted] = useState<Target>('form');
   const [tab, setTab] = useState('studies');
   const [bare, setBare] = useState(false);
-  const [notice, setNotice] = useState<Notice>({ text: '' });
+  const [filter, setFilter] = useState<Filter>({ shelf: 'All', text: '' });
+  // Only as the page opens, before the address says something else.
+  const [notice, setNotice] = useState<Notice>(() => ({
+    text:
+      window.location.hash.length > 1 && !decode(window.location.hash)
+        ? 'This link could not be read, so Moiré opened another artwork.'
+        : '',
+  }));
   const setMessage = useCallback(
     (text: string, undoIt?: () => void) => setNotice({ text, undo: undoIt }),
     [],
@@ -356,12 +364,22 @@ export function App() {
     { key: 't', name: 'Show or hide the timeline', run: () => setShowsTimeline(!showsTimeline) },
     {
       key: 'k',
-      name: 'Add or remove a key of the chosen setting',
+      name: 'Add or remove a key of the chosen track',
       run: () => {
         const chosen = showsTimeline || layout === 'tabs' ? current : selection;
-        if (!chosen || !trackOf(composition, chosen.path)?.keys.length) return;
+        const track = chosen && trackOf(composition, chosen.path);
+        if (!track) {
+          return setMessage(
+            first
+              ? 'Open the timeline first, to see which track gets the key.'
+              : 'Nothing is on the timeline yet. Add a setting to it first.',
+          );
+        }
+        if (!track.keys.length) {
+          return setMessage(`${pathName(track.path, composition)} is a wave, which has no keys.`);
+        }
         const position = playhead.get();
-        studio.editWhole(`key ${chosen.path}`, (now) => toggleKeys(now, [chosen.path], position));
+        studio.editWhole(`key ${track.path}`, (now) => toggleKeys(now, [track.path], position));
       },
     },
     { key: 'h', name: 'Show or hide the controls', run: () => (bare ? leave() : hide()) },
@@ -557,6 +575,8 @@ export function App() {
   const shelf = (
     <Library
       ref={library}
+      filter={filter}
+      onFilter={setFilter}
       study={isOwn ? null : study}
       onStudy={studio.openStudy}
       latest={studio.latest}
