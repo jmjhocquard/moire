@@ -42,7 +42,11 @@ test('every view has one main heading and keeps its content in landmarks', async
   const check = async () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Moiré' })).toHaveCount(1);
     await expect(page.locator('h1')).toHaveCount(1);
-    const axe = new AxeBuilder({ page }).withRules(['page-has-heading-one', 'region']);
+    const axe = new AxeBuilder({ page }).withRules([
+      'page-has-heading-one',
+      'region',
+      'landmark-banner-is-top-level',
+    ]);
     const { violations } = await axe.analyze();
     expect(violations.map(({ id, nodes }) => [id, nodes.map(({ html }) => html)])).toEqual([]);
   };

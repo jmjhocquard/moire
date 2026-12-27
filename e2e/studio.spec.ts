@@ -63,6 +63,8 @@ test('studies draw different artworks, identical after a reload', async ({ page 
   await press(page, 'Library');
   // Free fall moves, so the page opened with its timeline, which leaves the artwork less room.
   await press(page, 'Timeline');
+  // The artwork gets its size back once the timeline has left.
+  await expect(page.locator('.timeline')).toHaveCount(0);
   for (const [i, again] of (await read()).entries()) expectSame(again, first[i] as Thumbnail);
 });
 
@@ -399,7 +401,7 @@ test('a held key acts once, except on sliders', async ({ page }) => {
   expect((await composition(page)).form.amount).toBe(amount + 6);
 });
 
-test('study pictures survive a change of zoom', async ({ page }) => {
+test('study pictures survive a change of zoom', async ({ page, browserName }) => {
   await open(page);
   const blank = () =>
     page.locator('.study canvas').evaluateAll((canvases) => {
@@ -415,10 +417,21 @@ test('study pictures survive a change of zoom', async ({ page }) => {
     });
   await expect.poll(blank, { timeout: 15_000 }).toBe(0);
   const width = await page.locator('.study canvas').first().getAttribute('width');
-  await page.evaluate(() => {
-    Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
-  });
-  await type(page, 'Form height value', '50');
+  if (browserName === 'chromium') {
+    // What a zoom to 110% does: more pixels for each pixel of the page, and a smaller window.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width: 1309,
+      height: 818,
+      deviceScaleFactor: 1.1,
+      mobile: false,
+    });
+  } else {
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
   await expect(page.locator('.study canvas').first()).not.toHaveAttribute('width', width ?? '');
   await expect.poll(blank, { timeout: 15_000 }).toBe(0);
 });
@@ -526,6 +539,7 @@ test('vary keeps the idea and changes the details', async ({ page }) => {
 test('addresses follow the artwork, and broken ones open the first study', async ({ page }) => {
   await open(page, 'not-a-study');
   await expect(page.getByRole('heading', { name: 'Tidewater' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('This link could not be read');
   await page.evaluate(() => {
     window.location.hash = 'kiln';
   });
@@ -629,6 +643,34 @@ test('motion respects reduced motion', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('half speed');
   await press(page, 'Pause');
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+  /** What has started to change its place or size, right after a press. */
+  const travels = (name: string) =>
+    page.getByRole('button', { name, exact: true }).evaluate(async (button) => {
+      // As a pointer would, since nothing is animated for the keyboard.
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true }));
+      button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, isPrimary: true }));
+      (button as HTMLElement).click();
+      const found = new Set<string>();
+      for (let i = 0; i < 6; i++) {
+        await new Promise(requestAnimationFrame);
+        for (const { effect } of document.getAnimations()) {
+          if (!(effect instanceof KeyframeEffect)) continue;
+          const changes = effect.getKeyframes().flatMap((frame) => Object.keys(frame));
+          if (!changes.some((name) => /^(transform|translate|scale|left|top)$/.test(name)))
+            continue;
+          found.add(`${effect.target?.className}: ${changes}`);
+        }
+      }
+      return [...found];
+    });
+  for (const name of ['Library', 'Library', 'Timeline', 'Timeline', 'Vary', 'Shuffle']) {
+    expect(await travels(name), name).toEqual([]);
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect((await travels('Vary')).length).toBeGreaterThan(0);
+  await page.waitForTimeout(400);
+  await travels('Library');
+  expect((await travels('Library')).length).toBeGreaterThan(0);
 });
 
 test('controls can be hidden and brought back', async ({ page }) => {

@@ -1,28 +1,50 @@
 import { Popover } from '@base-ui/react/popover';
 import { BookmarkPlus, Ellipsis, Search, Trash2 } from 'lucide-react';
-import { type KeyboardEvent, type Ref, useMemo, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type KeyboardEvent,
+  memo,
+  type Ref,
+  type SetStateAction,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Composition } from '../engine/composition';
-import { CATEGORIES, type Category, categoryOf, STUDIES } from '../engine/studies';
+import { CATEGORIES, type Category, categoryOf, STUDIES, type Study } from '../engine/studies';
 import { describeArtwork } from './copy';
 import { focusLater } from './focus';
+import type { Moves } from './motion';
 import { Picture } from './Picture';
-import { compositionOf, type Saved, useSaved } from './saved';
-import type { Studio } from './useStudio';
+import { compositionOf, MOST, type Saved, useSaved } from './saved';
 
 type Shelf = 'All' | Category | 'Kept';
 
+/** What the library shows. The app keeps it, since the library comes and goes. */
+export interface Filter {
+  shelf: Shelf;
+  text: string;
+}
+
 interface LibraryProps {
-  studio: Studio;
+  filter: Filter;
+  onFilter: Dispatch<SetStateAction<Filter>>;
+  moves?: Moves | undefined;
+  /** The study that is open, unless an artwork kept here is. */
+  study: Study | null;
+  onStudy(study: Study): void;
+  /** The artwork to keep, asked for once it is wanted. */
+  latest(): Composition;
   /** The name to suggest for an artwork that is kept. */
   name: string;
   /** The kept artwork that is open. */
   own: Saved | undefined;
-  /** Whether it was picked here, rather than a study that looks the same. */
-  isOwn: boolean;
   onPick(id: string, composition: Composition): void;
   onMessage(text: string, undo?: () => void): void;
   ref?: Ref<HTMLElement>;
 }
+
+const UNCHANGED = 'This browser did not let the page change what is kept.';
 
 const wordsOf = (name: string, note: string, composition: Composition) =>
   `${name} ${note} ${describeArtwork(composition)}`.toLowerCase();
@@ -109,14 +131,12 @@ function walk(event: KeyboardEvent<HTMLElement>) {
   items[Math.min(items.length - 1, Math.max(0, next))]?.focus();
 }
 
-/** Every study by kind, and the artworks kept in this browser. */
-export function Library(props: LibraryProps) {
-  const { studio, name, own: opened, isOwn, onPick, onMessage, ref } = props;
-  const { composition } = studio;
-  const study = isOwn ? null : studio.study;
+/** Every study by kind, and the artworks kept in this browser. Nothing here follows a slider. */
+export const Library = memo(function Library(props: LibraryProps) {
+  const { study, onStudy, latest, name, own: opened, onPick, onMessage, moves, ref } = props;
+  const { filter, onFilter } = props;
+  const { shelf, text } = filter;
   const saved = useSaved();
-  const [shelf, setShelf] = useState<Shelf>('All');
-  const [text, setText] = useState('');
   const kept = useMemo(
     () =>
       saved.list.flatMap((item) => {
@@ -149,7 +169,10 @@ export function Library(props: LibraryProps) {
   function remove(item: Saved) {
     const at = saved.list.indexOf(item);
     const shown = own.findIndex((other) => other.item === item);
-    if (!saved.remove(item.id)) return;
+    if (!saved.remove(item.id)) {
+      onMessage(UNCHANGED);
+      return;
+    }
     onMessage(`Deleted ${item.name}.`, () => {
       saved.restore(item, at);
       // The button that was pressed goes away, and the artwork may be out of sight.
@@ -170,7 +193,7 @@ export function Library(props: LibraryProps) {
   }
 
   return (
-    <nav className="library" aria-label="Library" ref={ref}>
+    <nav className="library" aria-label="Library" ref={ref} {...moves}>
       <div className="library-tools">
         <label className="search">
           <Search aria-hidden="true" />
@@ -179,13 +202,13 @@ export function Library(props: LibraryProps) {
             aria-label="Search the library"
             placeholder="Search"
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => onFilter({ shelf, text: event.target.value })}
           />
         </label>
         <select
           aria-label="Kind of artwork"
           value={shelf}
-          onChange={(event) => setShelf(event.target.value as Shelf)}
+          onChange={(event) => onFilter({ text, shelf: event.target.value as Shelf })}
         >
           {(['All', ...CATEGORIES, 'Kept'] as Shelf[]).map((value) => (
             <option key={value}>{value}</option>
@@ -195,14 +218,16 @@ export function Library(props: LibraryProps) {
           type="button"
           className="tool"
           onClick={() => {
-            const done = saved.add(name, composition);
-            if (done) setText('');
+            const result = saved.add(name, latest());
             // Otherwise nothing would show that it is there.
-            if (done && shelf !== 'All') setShelf('Kept');
+            if (result === 'kept') onFilter({ text: '', shelf: shelf === 'All' ? 'All' : 'Kept' });
             onMessage(
-              done
-                ? `Kept ${name} in this browser, under Kept.`
-                : 'This browser does not let the page store anything. Copy the link instead.',
+              {
+                kept: `Kept ${name} in this browser, under Kept.`,
+                full: `The library holds ${MOST} kept artworks. Delete one first, or copy the link.`,
+                refused:
+                  'This browser does not let the page store anything. Copy the link instead.',
+              }[result],
             );
           }}
         >
@@ -226,7 +251,9 @@ export function Library(props: LibraryProps) {
             </button>
             <SavedMenu
               item={item}
-              onRename={(next) => saved.rename(item.id, next)}
+              onRename={(next) => {
+                if (!saved.rename(item.id, next)) onMessage(UNCHANGED);
+              }}
               onDelete={() => remove(item)}
             />
           </div>
@@ -238,7 +265,7 @@ export function Library(props: LibraryProps) {
             className="study"
             tabIndex={item.id === stop ? 0 : -1}
             aria-pressed={item === study}
-            onClick={() => studio.openStudy(item)}
+            onClick={() => onStudy(item)}
           >
             <Picture composition={item.composition} width={88} height={66} zoom={1.5} />
             <span>{item.name}</span>
@@ -254,4 +281,4 @@ export function Library(props: LibraryProps) {
       </div>
     </nav>
   );
-}
+});

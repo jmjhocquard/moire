@@ -140,6 +140,42 @@ test('sliders follow a finger, and values are kept between tabs', async ({ page 
   await expect(field(page, 'Form height value')).toHaveValue(value);
 });
 
+test('a swipe up over a slider scrolls, and a swipe across moves it', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium lets a test swipe.');
+  await open(page, 'bathysphere');
+  await page.getByRole('tab', { name: 'Form' }).click();
+  const before = await composition(page);
+  const box = await page.locator('.slider').nth(1).boundingBox();
+  if (!box) throw new Error('No slider');
+  const client = await page.context().newCDPSession(page);
+  const swipe = async (across: number, down: number) => {
+    const [x, y] = [box.x + box.width * 0.3, box.y + box.height / 2];
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', share?: number) =>
+      client.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints:
+          share === undefined ? [] : [{ x: x + across * share, y: y + down * share, id: 0 }],
+      });
+    await send('touchStart', 0);
+    for (let i = 1; i <= 10; i++) await send('touchMove', i / 10);
+    await send('touchEnd');
+  };
+  await swipe(60, 0);
+  await expect.poll(() => composition(page)).not.toEqual(before);
+  await press(page, 'Undo');
+  expect(await composition(page)).toEqual(before);
+
+  await swipe(4, -120);
+  await expect
+    .poll(() => page.locator('.pages').evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(40);
+  expect(await composition(page)).toEqual(before);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+});
+
 test('play and pause sit on the artwork', async ({ page }) => {
   await open(page);
   await press(page, 'Play');
@@ -172,6 +208,15 @@ test('touch targets are at least 44 pixels high', async ({ page }) => {
   expect(seen.reduce((sum, count) => sum + count)).toBeGreaterThan(60);
 });
 
+test('every choice for a picture is in view above the buttons', async ({ page }) => {
+  await open(page, 'bathysphere');
+  await page.getByRole('tab', { name: 'Save' }).click();
+  const actions = await page.locator('.save-actions').boundingBox();
+  const last = await page.getByRole('radiogroup', { name: 'Background' }).boundingBox();
+  if (!actions || !last) throw new Error('Nothing to measure');
+  expect(last.y + last.height).toBeLessThanOrEqual(actions.y + 0.5);
+});
+
 test('nothing overlaps on the narrowest phones, while it moves or saves', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   await open(page, 'free-fall');
@@ -192,4 +237,31 @@ test('nothing overlaps on the narrowest phones, while it moves or saves', async 
   const across = await page.locator('.position .reading').first().boundingBox();
   if (!drag || !across) throw new Error('No position');
   expect(drag.x + drag.width).toBeLessThanOrEqual(across.x);
+});
+
+test('in landscape no control is under the notch', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium can pretend to have one.');
+  await page.setViewportSize({ width: 844, height: 390 });
+  const session = await page.context().newCDPSession(page);
+  const insets = { left: 47, right: 47, bottom: 21 };
+  await session.send('Emulation.setSafeAreaInsetsOverride', { insets });
+  await open(page);
+  /** Buttons and tabs that reach into the margins, apart from strips that scroll. */
+  const under = () =>
+    page.evaluate(
+      ({ left, right }) =>
+        [...document.querySelectorAll('button, [role=tab], .slider, .number')].flatMap((item) => {
+          const box = item.getBoundingClientRect();
+          const isOut = box.left < left || box.right > innerWidth - right;
+          return box.width && isOut ? [item.textContent || item.className] : [];
+        }),
+      insets,
+    );
+  for (const name of ['Form', 'Plates', 'Motion', 'Save']) {
+    await page.getByRole('tab', { name }).click();
+    expect(await under(), name).toEqual([]);
+  }
+  await press(page, 'Hide controls');
+  await expect(page.getByRole('button', { name: 'Show controls' })).toBeVisible();
+  expect(await under(), 'bare').toEqual([]);
 });

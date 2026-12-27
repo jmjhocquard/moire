@@ -64,7 +64,16 @@ interface ShortcutHelpProps {
   onOpenChange(open: boolean): void;
   /** Address of the source code. */
   source: string;
+  /** Used with fingers, so gestures come first. */
+  touch: boolean;
 }
+
+const GESTURES = [
+  ['One finger on the artwork', 'Move the form, or the plate chosen with Drag'],
+  ['Two fingers', 'Make it larger or smaller, and turn it'],
+  ['A tap on a slider', 'Set it there'],
+  ['Two taps on a slider', 'Bring the original value back'],
+] as const;
 
 const FIXED = [
   ['Ctrl Z', 'Undo'],
@@ -75,18 +84,33 @@ const FIXED = [
 ] as const;
 
 export function ShortcutHelp(props: ShortcutHelpProps) {
-  const { shortcuts, state, open, onOpenChange, source } = props;
+  const { shortcuts, state, open, onOpenChange, source, touch } = props;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className="backdrop" />
         <Dialog.Popup className="popup dialog">
-          <div className="detail-head">
-            <Dialog.Title className="popup-title">Keyboard shortcuts</Dialog.Title>
+          <div className="dialog-head">
+            <Dialog.Title className="popup-title">
+              {touch ? 'Gestures' : 'Keyboard shortcuts'}
+            </Dialog.Title>
             <Dialog.Close className="icon-button" aria-label="Close">
               <X aria-hidden="true" />
             </Dialog.Close>
           </div>
+          {touch && (
+            <>
+              <dl className="keys">
+                {GESTURES.map(([gesture, effect]) => (
+                  <div key={gesture}>
+                    <dt>{gesture}</dt>
+                    <dd>{effect}</dd>
+                  </div>
+                ))}
+              </dl>
+              <h3 className="popup-title">With a keyboard</h3>
+            </>
+          )}
           <Switch.Root className="switch" checked={state.on} onCheckedChange={state.turn}>
             <span className="switch-word">Shortcuts of a single key</span>
             <Switch.Thumb className="switch-thumb" />

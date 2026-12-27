@@ -6,6 +6,8 @@ import { buildScene } from '../engine/resolve';
 /** Narrower than this, an o looks like a zero. */
 const NARROW = 80;
 const WIDE = 125;
+/** Names with more letters than this would become too small to read on a phone. */
+const LONG = 20;
 
 /** Width of each letter: the form's height where the letter would sit on the sheet. */
 function widths(name: string, composition: Composition): number[] {
@@ -52,8 +54,15 @@ export function Title({ name, composition, ref }: TitleProps) {
       });
     },
   }));
+  const count = [...name].length;
+  const isLong = count > LONG;
   return (
-    <h2 className="title" style={{ '--letters': [...name].length } as CSSProperties}>
+    <h2
+      className="title"
+      data-long={isLong || undefined}
+      title={isLong ? name : undefined}
+      style={{ '--letters': count } as CSSProperties}
+    >
       <span className="visually-hidden">{name}</span>
       <span ref={word} aria-hidden="true">
         {[...name].map((letter, i) => (

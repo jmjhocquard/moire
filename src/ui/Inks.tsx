@@ -12,11 +12,13 @@ interface InkProps {
   used: string[];
   onChange(color: string): void;
   onRemove?: (() => void) | undefined;
+  /** Writes the code beside the color, which alone could look like an empty box. */
+  withCode?: boolean;
 }
 
 const HEX = /^#?([0-9a-f]{6})$/i;
 
-export function Ink({ subject, value, used, onChange, onRemove }: InkProps) {
+export function Ink({ subject, value, used, onChange, onRemove, withCode }: InkProps) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const valid = HEX.test(text.trim());
@@ -24,10 +26,17 @@ export function Ink({ subject, value, used, onChange, onRemove }: InkProps) {
   return (
     <Popover.Root>
       <Popover.Trigger
-        className="ink"
+        className={withCode ? 'swatch' : 'ink'}
         aria-label={`${subject}, ${value}`}
-        style={{ backgroundColor: value }}
-      />
+        style={withCode ? undefined : { backgroundColor: value }}
+      >
+        {withCode && (
+          <>
+            <span className="ink" style={{ backgroundColor: value }} />
+            {value}
+          </>
+        )}
+      </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
           className="positioner"

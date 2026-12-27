@@ -131,7 +131,8 @@ High-contrast patterns that move can be harmful to some people, so nothing moves
 - Moiré works out how often light and dark trade places at any spot. If that is more than three times a
   second, the limit of WCAG 2.3.1, it plays the motion slower and says so. You can ask for full speed.
 - Files are saved at full speed. The Save panel warns you if one would flash.
-- If your system asks for reduced motion, artworks move at half speed and appear without a transition.
+- If your system asks for reduced motion, artworks move at half speed and appear without a transition, and
+  nothing in the interface travels.
 - This is an estimate from the geometry of the pattern, not a medical test. It leaves out the very
   center of spirals and rays, which covers too little to count. The movement of the pattern and each
   color or weight that changes are measured one by one, so several that alternate can add up to more.
@@ -155,7 +156,7 @@ Press <kbd>?</kbd> for the full list. Shortcuts that are a single letter can be 
 | <kbd>V</kbd>, <kbd>S</kbd>                                                   | Vary, Shuffle                                |
 | <kbd>[</kbd>, <kbd>]</kbd>                                                   | Previous and next study                      |
 | <kbd>L</kbd>, <kbd>T</kbd>, <kbd>H</kbd>                                     | Show or hide the library, timeline, controls |
-| <kbd>K</kbd>                                                                 | Add or remove a key of the chosen setting    |
+| <kbd>K</kbd>                                                                 | Add or remove a key of the chosen track      |
 | <kbd>F</kbd>                                                                 | Full screen                                  |
 | <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Z</kbd>, with <kbd>Shift</kbd>             | Undo, redo                                   |
 | Arrow keys, with <kbd>Shift</kbd> or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> | Move a slider by one step, or by ten         |
@@ -177,6 +178,9 @@ Those tests simulate touch, small screens and reduced motion. **No physical phon
 a Mac or iPhone, and no screen reader has been used to test this version.** The names, roles and focus order
 that screen readers rely on are checked by the tests and with axe. High contrast colors are simulated
 too.
+
+Zooming the page works up to 400%. Enlarging only the text, which some browsers offer, works up to about
+150%. Beyond that, the controls leave too little room for the artwork.
 
 WebGL 2 draws the screen. Without it, Moiré traces each picture instead, which is much slower and leaves
 out grain and transparent backgrounds. Videos need WebCodecs.
@@ -260,12 +264,14 @@ composition ──> evaluate(time) ──> scene ──┬──> shader ──>
 - `film.ts` makes animations frame by frame. Its encoders only load when they are needed.
 - `src/ui/` holds the React components. They use [Base UI](https://base-ui.com) for behavior and
   `src/styles.css` for all styling. The interface takes its colors from the artwork and adjusts them to
-  stay readable.
+  stay readable. [DESIGN.md](DESIGN.md) has the rules it follows.
+- `glyphs.config.ts` draws the pictures of the forms and patterns with the same engine while the app is built.
 - `stage.ts` measures how long drawings take. It uses fewer samples while things move, if it has to, draws
   slow pictures in strips so that the page stays quick, and redraws in full quality at rest.
 - The interference is real. Nothing draws the fringes; they come only from the plates overlapping.
 
-Pushes to `main` run every check in all three engines, then deploy the tested build to GitHub Pages.
+Pushes to `main` run every check in all three engines, then deploy the tested build to GitHub Pages. To go
+back to an earlier version, revert its merge on `main`, and the same steps publish the version before it.
 
 ## Credits
 

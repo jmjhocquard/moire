@@ -104,7 +104,9 @@ test('keys can be dragged, typed, eased, removed and cleared', async ({ page }) 
   expect(typed?.at).toBeCloseTo(0.2, 2);
   expect(typed?.ease).toBe('hold');
   await page.getByLabel('Easing').selectOption('Ease in');
+  await press(page, 'Edit the curve');
   await expect(page.locator('.curve')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await press(page, 'Delete this key');
   await expect(keys).toHaveCount(2);
@@ -127,6 +129,7 @@ test('curves can be bent with the pointer and the keyboard', async ({ page }) =>
   await page.locator('.key').first().click();
   const easeOf = async () => (await motionOf(page)).tracks[0]?.keys.map(({ ease }) => ease);
   const before = await easeOf();
+  await press(page, 'Edit the curve');
   await type(page, 'Start of the curve, time', '0.7');
   const after = await easeOf();
   expect(after).not.toEqual(before);
@@ -415,7 +418,6 @@ test('focus goes on to what is left when a key or a track is taken away', async 
   await expect(label).toBeFocused();
   const lane = page.locator('.lane').first();
   for (const place of [0.4, 0.8]) {
-    // It is narrower while the details of a key are open.
     const width = (await lane.boundingBox())?.width ?? 0;
     await lane.dblclick({ position: { x: place * width, y: 6 } });
   }
@@ -429,11 +431,52 @@ test('focus goes on to what is left when a key or a track is taken away', async 
   await press(page, 'Delete this key');
   await expect(keys).toHaveCount(1);
   await expect(keys.first()).toBeFocused();
-  await press(page, 'Close');
-  await expect(label).toBeFocused();
-  await label.click();
   await press(page, 'Remove the motion of Form height');
   await expect(page.getByRole('button', { name: 'Add a setting' })).toBeFocused();
+});
+
+test('the shortcut for keys says why it does nothing', async ({ page }) => {
+  await open(page, 'tidewater');
+  await page.keyboard.press('k');
+  await expect(page.getByRole('status')).toContainText('Nothing is on the timeline yet.');
+  await open(page, 'free-fall');
+  await page.keyboard.press('k');
+  await expect(page.getByRole('status')).toContainText('is a wave, which has no keys.');
+});
+
+test('choosing a key moves nothing, and a removed motion can be put back', async ({ page }) => {
+  await open(page, 'breathing-room');
+  const boxes = () =>
+    page.evaluate(() =>
+      ['.lane', '.artwork', '.inspector'].map((part) => {
+        const { x, y, width, height } =
+          document.querySelector(part)?.getBoundingClientRect() ?? new DOMRect();
+        return [x, y, width, height].map(Math.round);
+      }),
+    );
+  const before = await motionOf(page);
+  const [lane, art, inspector] = await boxes();
+  await pick(page, 'Plate A weight moves by', 'Keys');
+  await expect(page.locator('.key')).toHaveCount(2);
+  await page.locator('.key').last().click();
+  await expect(field(page, 'Key time')).toBeVisible();
+  expect(await boxes()).toEqual([lane, art, inspector]);
+  await press(page, 'Undo');
+  await expect(page.locator('.key')).toHaveCount(0);
+
+  // Something else is changed before the motion is put back, and stays changed.
+  await press(page, 'Remove the motion of Plate A weight');
+  await expect(page.locator('.lane-label')).toHaveText(['Plate B weight']);
+  await type(page, 'Length in seconds', '9');
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.lane-label').first()).toBeFocused();
+  expect(await motionOf(page)).toEqual({ ...before, duration: 9 });
+
+  // Another artwork has nothing to put back.
+  await press(page, 'Remove the motion of Plate A weight');
+  await press(page, 'Library');
+  await press(page, 'Metronome');
+  await expect(page.getByRole('status')).toHaveText('');
 });
 
 test('a change at the playhead chooses the key it makes', async ({ page }) => {
@@ -580,7 +623,7 @@ test('a save can be canceled from a still artwork made meanwhile', async ({ page
   await page.keyboard.press('Escape');
   await press(page, 'Shuffle');
   await page.getByRole('button', { name: /^Saving/ }).click();
-  await expect(page.getByText('This artwork stands still.')).toBeVisible();
+  await expect(page.getByText('This artwork has no motion on the timeline to save.')).toBeVisible();
   await page.getByRole('button', { name: /^Cancel/ }).click();
   await expect(page.getByRole('button', { name: /^Cancel/ })).toHaveCount(0);
 });

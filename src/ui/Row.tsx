@@ -1,10 +1,17 @@
 import { RotateCcw } from 'lucide-react';
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef } from 'react';
+import { type CSSProperties, type KeyboardEvent, memo, type PointerEvent, useRef } from 'react';
 import { type Range, snap } from '../engine/composition';
+import type { Path } from '../engine/timeline';
+import { KeyButton } from './KeyButton';
 import { NumberInput } from './NumberInput';
 import { travelOf, valueAt } from './scale';
 
-interface RowProps {
+/** How far a finger goes across before it moves the slider, in pixels. Until then it may be scrolling. */
+const ACROSS = 6;
+
+interface RowProps extends Range {
+  /** Which setting this is, for `onSet`. */
+  field: string;
   /** Shown beside the slider. */
   label: string;
   /** Says which section the row belongs to, for screen readers. */
@@ -13,12 +20,13 @@ interface RowProps {
   value: number;
   /** The value Reset returns to, marked on the slider. */
   origin: number;
-  range: Range;
-  onChange(value: number): void;
-  /** Puts the original value back. Without it there is nothing to go back to. */
-  onReset?: (() => void) | undefined;
-  /** A button for the timeline. */
-  mark?: ReactNode;
+  /** Whether there is an original value to go back to. */
+  canReset: boolean;
+  /** Has to stay the same function, or every row is drawn again whenever one changes. */
+  onSet(field: string, value: number): void;
+  /** Where the setting is on the timeline, and what it is called there. */
+  path: Path;
+  pathLabel: string;
 }
 
 /**
@@ -26,11 +34,17 @@ interface RowProps {
  * keyboard and assistive technology in real units, while the pointer follows the drawn scale, which
  * may give small values more room.
  */
-export function Row(props: RowProps) {
-  const { label, subject, unit = '', value, origin, range, onChange, onReset, mark } = props;
+export const Row = memo(function Row(props: RowProps) {
+  const { field, label, subject, unit = '', value, origin, canReset, onSet } = props;
+  const { min, max, step, path, pathLabel } = props;
+  const range: Range = props;
+  const onChange = (next: number) => onSet(field, next);
   const track = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const { min, max, step } = range;
+  /** The pointer on the slider, where it came down, and the value to go back to. */
+  const hold = useRef<{ id: number; x: number; y: number; from: number; moves: boolean } | null>(
+    null,
+  );
   const name = `${subject} ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
   const travel = travelOf(value, range);
   // Between two keys a value may lie between two steps.
@@ -50,12 +64,47 @@ export function Row(props: RowProps) {
     onChange(snap(valueAt(place, range), range));
   }
 
-  function grab(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
-    event.preventDefault();
+  function take(event: PointerEvent<HTMLDivElement>) {
+    if (hold.current) hold.current.moves = true;
     event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.dataset.held = 'true';
     input.current?.focus({ preventScroll: true });
     follow(event);
+  }
+
+  function grab(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || hold.current) return;
+    event.preventDefault();
+    const { pointerId: id, clientX: x, clientY: y } = event;
+    hold.current = { id, x, y, from: value, moves: false };
+    if (event.pointerType === 'mouse') take(event);
+  }
+
+  function drag(event: PointerEvent<HTMLDivElement>) {
+    const held = hold.current;
+    if (held?.id !== event.pointerId) return;
+    const across = Math.abs(event.clientX - held.x);
+    if (held.moves) follow(event);
+    else if (across >= ACROSS && across > Math.abs(event.clientY - held.y)) take(event);
+  }
+
+  function release(event: PointerEvent<HTMLDivElement>) {
+    const held = hold.current;
+    if (held?.id !== event.pointerId) return;
+    // A tap sets the value where it lands.
+    const far = Math.hypot(event.clientX - held.x, event.clientY - held.y);
+    if (!held.moves && far < ACROSS) take(event);
+    hold.current = null;
+    delete event.currentTarget.dataset.held;
+  }
+
+  /** The browser took the pointer over, for example to scroll. */
+  function cancel(event: PointerEvent<HTMLDivElement>) {
+    const held = hold.current;
+    if (held?.id !== event.pointerId) return;
+    hold.current = null;
+    delete event.currentTarget.dataset.held;
+    if (held.moves) onChange(held.from);
   }
 
   function press(event: KeyboardEvent<HTMLInputElement>) {
@@ -70,15 +119,16 @@ export function Row(props: RowProps) {
   }
 
   return (
-    <div className="row" data-marked={mark ? true : undefined}>
-      {onReset ? (
+    <div className="row">
+      <KeyButton paths={[path]} name={pathLabel} />
+      {canReset ? (
         <button
           type="button"
           className="row-label reset"
           aria-label={`Put ${name} back to ${origin}${unit}`}
           title={`Back to ${origin}${unit}`}
           onClick={() => {
-            onReset();
+            onChange(origin);
             // This button is only here while there is something to go back to.
             input.current?.focus({ preventScroll: true });
           }}
@@ -95,9 +145,9 @@ export function Row(props: RowProps) {
       <div
         className="slider"
         onPointerDown={grab}
-        onPointerMove={(event) => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) follow(event);
-        }}
+        onPointerMove={drag}
+        onPointerUp={release}
+        onPointerCancel={cancel}
         onDoubleClick={() => onChange(origin)}
       >
         <input
@@ -112,18 +162,18 @@ export function Row(props: RowProps) {
           onChange={(event) => onChange(event.target.valueAsNumber)}
           onKeyDown={press}
         />
-        <div className="track" ref={track}>
+        <div className="track" ref={track} style={{ '--at': travel } as CSSProperties}>
           <span
             className="fill"
             style={{
-              left: `${Math.min(from, travel) * 100}%`,
-              width: `${Math.abs(travel - from) * 100}%`,
+              transform: `translateX(${Math.min(from, travel) * 100}%) scaleX(${Math.abs(travel - from)})`,
             }}
           />
           {origin !== value && (
             <span className="origin" style={{ left: `${travelOf(origin, range) * 100}%` }} />
           )}
-          <span className="thumb" style={{ left: `${travel * 100}%` }} />
+          <span className="vernier" />
+          <span className="thumb" />
         </div>
       </div>
       <span className="reading" data-unit={unit}>
@@ -134,7 +184,6 @@ export function Row(props: RowProps) {
           onCommit={onChange}
         />
       </span>
-      {mark}
     </div>
   );
-}
+});

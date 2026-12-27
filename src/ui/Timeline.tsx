@@ -1,11 +1,10 @@
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
-import { Diamond, Eye, EyeOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { AudioWaveform, Eye, EyeOff, Plus } from 'lucide-react';
 import {
   type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
-  type ReactNode,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -15,86 +14,37 @@ import {
 import type { Composition } from '../engine/composition';
 import { FLASH_LIMIT, flashRate, jumpsAt, PRESETS, presetFor } from '../engine/motion';
 import {
-  applies,
   DURATION,
-  EASES,
-  type Ease,
   type Key,
-  keyAt,
   kindOf,
   localTime,
-  MAX_CYCLES,
-  MAX_KEYS,
   MAX_TRACKS,
   MODES,
   type Mode,
   type Motion,
   moveKey,
-  type Path,
   pathsOf,
-  read,
-  SHAPES,
-  type Shape,
   SPEED,
   setKey,
   type Track,
   toggleKeys,
-  type Value,
   valueAt,
   withTrack,
 } from '../engine/timeline';
 import { Choice } from './Choice';
-import { Curve } from './Curve';
-import { pathName, pathUnit } from './copy';
+import { pathName } from './copy';
 import { focusLater } from './focus';
-import { Ink, usedColors } from './Inks';
+import { Inspector } from './Inspector';
 import { NumberInput } from './NumberInput';
+import { Setting } from './Setting';
+import { labelOf, placeOf, removeKey, type Selection } from './track';
 import type { Studio } from './useStudio';
 
 const MODE_NAMES: Record<Mode, string> = { loop: 'Loop', pingpong: 'Ping-pong', once: 'Once' };
-const SHAPE_NAMES: Record<Shape, string> = {
-  sine: 'Sine',
-  triangle: 'Triangle',
-  saw: 'Saw',
-  pulse: 'Pulse',
-  wander: 'Wander',
-};
-const EASE_NAMES = Object.keys(EASES) as (keyof typeof EASES)[];
-const PERCENT = { min: 0, max: 100, step: 1 };
-
-/** The key or track being edited. `at` is null when the whole track is. */
-export interface Selection {
-  path: Path;
-  at: number | null;
-}
-
 /** Kept between artworks, so that a motion can be used again on another one. */
 let copied: Motion | null = null;
 
 const secondsText = (seconds: number) => `${seconds.toFixed(1)} s`;
-
-/** Where a key of a track that runs ahead shows in the cycle. */
-const placeOf = (track: Track, at: number) =>
-  track.offset === 0 ? at : (((at - track.offset) % 1) + 1) % 1;
-
-const laneOf = (path: Path) => document.querySelector(`.lane-row[data-path="${path}"]`);
-const labelOf = (path: Path) => laneOf(path)?.querySelector('.lane-label');
-
-/** Take a key away and move on to its neighbor. A track keeps its last key. */
-function removeKey(studio: Studio, { path, keys }: Track, at: number) {
-  if (keys.length < 2) return;
-  const place = keys.findIndex((key) => key.at === at);
-  const next = keys[place + 1] ?? keys[place - 1];
-  studio.editMotion(`remove ${path} ${at}`, (current) =>
-    withTrack(current, path, (own) => ({ ...own, keys: own.keys.filter((key) => key.at !== at) })),
-  );
-  focusLater(() => laneOf(path)?.querySelector(`[data-at="${next?.at}"]`) ?? labelOf(path));
-}
-
-function eased(ease: Ease): string {
-  const name = EASE_NAMES.find((key) => JSON.stringify(EASES[key]) === JSON.stringify(ease));
-  return name ?? 'Custom';
-}
 
 /** The run of a value over the cycle, drawn behind its keys. */
 function Trace({ track, composition }: { track: Track; composition: Composition }) {
@@ -274,7 +224,7 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
                 onPointerDown={(event) => {
                   if (event.button !== 0) return;
                   event.currentTarget.setPointerCapture(event.pointerId);
-                  // Choosing it opens the details, which narrows the lane, so that waits for the end.
+                  // It is chosen at the end, since moving it changes its name.
                   held.current = key.at;
                   moved.current = false;
                 }}
@@ -306,248 +256,6 @@ function Lane({ studio, track, selection, onSelect }: LaneProps) {
           })}
       </div>
     </li>
-  );
-}
-
-/** A value of any setting: a number with its limits, or a color. */
-function ValueInput(props: {
-  composition: Composition;
-  path: Path;
-  label: string;
-  value: Value;
-  onChange(value: Value): void;
-}) {
-  const { composition, path, label, value, onChange } = props;
-  const kind = kindOf(path, composition);
-  if (!kind) return null;
-  if (kind === 'color') {
-    const used = usedColors(composition);
-    return <Ink subject={label} value={String(value)} used={used} onChange={onChange} />;
-  }
-  return (
-    <span className="reading" data-unit={pathUnit(path, composition)}>
-      <NumberInput
-        label={label}
-        value={Number(Number(value).toFixed(2))}
-        min={kind.min}
-        max={kind.max}
-        step={kind.step}
-        onCommit={onChange}
-      />
-    </span>
-  );
-}
-
-function Setting({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="setting">
-      <span aria-hidden="true">{label}</span>
-      {children}
-    </div>
-  );
-}
-
-interface DetailProps extends LaneProps {
-  onClose(): void;
-}
-
-/** Everything about the chosen track, and the chosen key in it. */
-function Detail({ studio, track, selection, onSelect, onClose }: DetailProps) {
-  const { composition, editMotion, playhead } = studio;
-  const motion = composition.motion as Motion;
-  const { path, wave } = track;
-  const name = pathName(path, composition);
-  const key = track.keys.find(({ at }) => at === selection?.at);
-  const kind = kindOf(path, composition);
-  const change = (gesture: string, next: Partial<Track>) =>
-    editMotion(`${gesture} ${path}`, (current) =>
-      withTrack(current, path, (own) => ({ ...own, ...next })),
-    );
-  const changeKey = (gesture: string, next: Partial<Key>) =>
-    change(`${gesture} ${key?.at}`, {
-      keys: track.keys.map((item) => (item === key ? { ...item, ...next } : item)),
-    });
-
-  function swing(on: boolean) {
-    if (on === (wave !== null)) return;
-    const values = track.keys.map((item) => item.value);
-    const now = read(composition, path);
-    if (!on) {
-      const keys = track.keys.length
-        ? track.keys
-        : [
-            { at: 0, value: wave?.low ?? now, ease: EASES['Ease both'] as Ease },
-            { at: 0.5, value: wave?.high ?? now, ease: EASES['Ease both'] as Ease },
-          ];
-      change('kind', { wave: null, keys });
-      return;
-    }
-    const numbers = values.map(Number);
-    const [low, high] =
-      kind === 'color' || values.length < 2
-        ? [
-            values[0] ?? now,
-            values[1] ?? (kind && kind !== 'color' ? kind.max : composition.ground),
-          ]
-        : [Math.min(...numbers), Math.max(...numbers)];
-    change('kind', { wave: { shape: 'sine', low, high, cycles: 1 } });
-    onSelect({ path, at: null });
-  }
-
-  return (
-    <section className="detail" aria-label={`${name}, motion`}>
-      <div className="detail-head">
-        <h4>{name}</h4>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={`Remove the motion of ${name}`}
-          onClick={() => {
-            editMotion(`remove ${path}`, (current) => ({
-              ...current,
-              tracks: current.tracks.filter((item) => item.path !== path),
-            }));
-            onSelect(null);
-            const { tracks } = motion;
-            const place = tracks.findIndex((item) => item.path === path);
-            const next = tracks[place + 1] ?? tracks[place - 1];
-            focusLater(() =>
-              next ? labelOf(next.path) : document.querySelector('.timeline .add-track'),
-            );
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-        </button>
-        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
-          <X aria-hidden="true" />
-        </button>
-      </div>
-      <Choice
-        label={`${name} moves by`}
-        value={wave ? 'wave' : 'keys'}
-        options={[
-          { value: 'keys', label: 'Keys' },
-          { value: 'wave', label: 'Wave' },
-        ]}
-        onChange={(next) => swing(next === 'wave')}
-      />
-      {wave ? (
-        <>
-          <Choice
-            label="Wave shape"
-            value={wave.shape}
-            options={SHAPES.map((value) => ({ value, label: SHAPE_NAMES[value] }))}
-            onChange={(shape: Shape) => change('shape', { wave: { ...wave, shape } })}
-          />
-          {(['low', 'high'] as const).map((end) => (
-            <Setting key={end} label={end === 'low' ? 'From' : 'To'}>
-              <ValueInput
-                composition={composition}
-                path={path}
-                label={`${name}, ${end === 'low' ? 'from' : 'to'}`}
-                value={wave[end]}
-                onChange={(value) => change(end, { wave: { ...wave, [end]: value } })}
-              />
-            </Setting>
-          ))}
-          <Setting label="Times a cycle">
-            <span className="reading">
-              <NumberInput
-                label="Times a cycle"
-                value={wave.cycles}
-                min={1}
-                max={MAX_CYCLES}
-                step={1}
-                onCommit={(cycles) => change('cycles', { wave: { ...wave, cycles } })}
-              />
-            </span>
-          </Setting>
-        </>
-      ) : key ? (
-        <div className="key-detail">
-          <div>
-            <Setting label="Time">
-              <span className="reading" data-unit="s">
-                <NumberInput
-                  label="Key time"
-                  value={Number((placeOf(track, key.at) * motion.duration).toFixed(2))}
-                  min={0}
-                  max={motion.duration}
-                  step={0.05}
-                  onCommit={(seconds) => {
-                    const next = moveKey(
-                      track,
-                      key.at,
-                      localTime(track, seconds / motion.duration),
-                    );
-                    const at = next.keys.find(
-                      (item) => !track.keys.some((k) => k.at === item.at),
-                    )?.at;
-                    if (at === undefined) return;
-                    change('time', { keys: next.keys });
-                    onSelect({ path, at });
-                    playhead.set(placeOf(track, at));
-                  }}
-                />
-              </span>
-            </Setting>
-            <Setting label="Value">
-              <ValueInput
-                composition={composition}
-                path={path}
-                label="Key value"
-                value={key.value}
-                onChange={(value) => changeKey('value', { value })}
-              />
-            </Setting>
-            <label className="setting">
-              <span>Easing</span>
-              <select
-                value={eased(key.ease)}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  const ease = next in EASES ? EASES[next as keyof typeof EASES] : [0.3, 0, 0.3, 1];
-                  changeKey('ease', { ease: ease as Ease });
-                }}
-              >
-                {EASE_NAMES.map((item) => (
-                  <option key={item}>{item}</option>
-                ))}
-                <option>Custom</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              className="button"
-              disabled={track.keys.length < 2}
-              onClick={() => {
-                removeKey(studio, track, key.at);
-                onSelect({ path, at: null });
-              }}
-            >
-              Delete this key
-            </button>
-          </div>
-          {key.ease !== 'hold' && (
-            <Curve ease={key.ease} onChange={(ease) => changeKey('curve', { ease })} />
-          )}
-        </div>
-      ) : (
-        <p className="hint">Choose a key to edit it, or add one at the playhead.</p>
-      )}
-      <Setting label="Phase offset">
-        <span className="reading" data-unit="%">
-          <NumberInput
-            label="Phase offset"
-            value={Math.round(track.offset * 100)}
-            {...PERCENT}
-            onCommit={(percent) => {
-              change('offset', { offset: (percent % 100) / 100 });
-            }}
-          />
-        </span>
-      </Setting>
-    </section>
   );
 }
 
@@ -646,7 +354,7 @@ interface TimelineProps {
   /** Play at full speed although it flashes. */
   full: boolean;
   onFull(full: boolean): void;
-  onMessage(text: string): void;
+  onMessage(text: string, undo?: () => void): void;
   /** Show a preset at once by playing it. */
   onPlay(): void;
 }
@@ -678,7 +386,7 @@ export function MotionMenu(props: Pick<TimelineProps, 'studio' | 'onMessage' | '
   return (
     <Menu.Root>
       <Menu.Trigger className="tool">
-        <Sparkles aria-hidden="true" />
+        <AudioWaveform aria-hidden="true" />
         Presets
       </Menu.Trigger>
       <Menu.Portal>
@@ -793,7 +501,7 @@ function AddTrack({ studio, onSelect }: Pick<TimelineProps, 'studio' | 'onSelect
 /** The tracks of a motion, with everything that sets its pace. */
 export function Timeline(props: TimelineProps) {
   const { studio, selection, onSelect, onScrub, full, onFull, onMessage, onPlay } = props;
-  const { composition, editMotion, editWhole, playhead } = studio;
+  const { composition, editMotion } = studio;
   const { motion } = composition;
   const { rate, jump } = useWarnings(composition);
   const chosen = motion?.tracks.find(({ path }) => path === selection?.path);
@@ -813,8 +521,6 @@ export function Timeline(props: TimelineProps) {
     );
   }
 
-  const canKey = chosen && !chosen.wave && applies(chosen, composition);
-  const isFull = chosen && chosen.keys.length >= MAX_KEYS;
   return (
     <section className="timeline" aria-label="Timeline">
       <div className="timeline-tools">
@@ -853,30 +559,6 @@ export function Timeline(props: TimelineProps) {
           Backwards
         </button>
         <span className="spacer" />
-        <button
-          type="button"
-          className="tool"
-          disabled={!canKey}
-          onClick={() => {
-            if (!chosen) return;
-            const position = playhead.get();
-            const near = keyAt(chosen, position);
-            if (!near && isFull) {
-              onMessage(`A setting takes up to ${MAX_KEYS} keys.`);
-              return;
-            }
-            if (near) onMessage('There is a key here already, and it is chosen now.');
-            else editWhole(`add ${chosen.path}`, (now) => toggleKeys(now, [chosen.path], position));
-            onSelect({
-              path: chosen.path,
-              at: near?.at ?? localTime(chosen, Number(position.toFixed(4))),
-            });
-          }}
-        >
-          <Diamond aria-hidden="true" />
-          Add a key
-        </button>
-        <AddTrack studio={studio} onSelect={onSelect} />
         <MotionMenu studio={studio} onMessage={onMessage} onPlay={onPlay} />
       </div>
       {/* Always there, because only a change inside it is read out. */}
@@ -910,37 +592,24 @@ export function Timeline(props: TimelineProps) {
           </p>
         )}
       </div>
-      <div className="timeline-body">
-        <div className="lanes" style={{ '--tracks': motion.tracks.length } as CSSProperties}>
-          <div className="lane-row ruler-row">
-            <span />
-            <Ruler studio={studio} onScrub={onScrub} />
-          </div>
-          <ul>
-            {motion.tracks.map((track) => (
-              <Lane
-                key={track.path}
-                studio={studio}
-                track={track}
-                selection={selection}
-                onSelect={onSelect}
-              />
-            ))}
-          </ul>
+      <div className="lanes" style={{ '--tracks': motion.tracks.length } as CSSProperties}>
+        <div className="lane-row ruler-row">
+          <AddTrack studio={studio} onSelect={onSelect} />
+          <Ruler studio={studio} onScrub={onScrub} />
         </div>
-        {chosen && (
-          <Detail
-            studio={studio}
-            track={chosen}
-            selection={selection}
-            onSelect={onSelect}
-            onClose={() => {
-              onSelect(null);
-              focusLater(() => labelOf(chosen.path));
-            }}
-          />
-        )}
+        <ul>
+          {motion.tracks.map((track) => (
+            <Lane
+              key={track.path}
+              studio={studio}
+              track={track}
+              selection={selection}
+              onSelect={onSelect}
+            />
+          ))}
+        </ul>
       </div>
+      {chosen && <Inspector {...{ studio, selection, onSelect, onMessage }} track={chosen} />}
     </section>
   );
 }

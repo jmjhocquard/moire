@@ -12,6 +12,7 @@ import {
   secondsAt,
 } from '../engine/timeline';
 import type { Playhead } from './playhead';
+import { density } from './useMedia';
 
 const UNFOLD_MS = 900;
 const FADE_MS = 320;
@@ -87,9 +88,8 @@ export function createStage(
 
   const size = () => {
     const { clientWidth, clientHeight } = canvas;
-    const ratio = Math.min(2, window.devicePixelRatio || 1);
     const limit = Math.sqrt(MAX_PIXELS / Math.max(1, clientWidth * clientHeight));
-    const scale = Math.min(ratio, limit);
+    const scale = Math.min(density(), limit);
     return {
       width: Math.max(1, Math.round(clientWidth * scale)),
       height: Math.max(1, Math.round(clientHeight * scale)),

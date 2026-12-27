@@ -54,6 +54,57 @@ test('an artwork is kept in this browser, and can be renamed and deleted', async
   await expect(page.getByText('Nothing kept yet.')).toBeVisible();
 });
 
+test('the library is as it was left when it comes back', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'bathysphere');
+  await page.getByRole('searchbox', { name: 'Search the library' }).fill('spiral');
+  const found = await page.locator('.study').allTextContents();
+  await page.getByRole('tab', { name: 'Form' }).click();
+  await page.getByRole('tab', { name: 'Library' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Search the library' })).toHaveValue('spiral');
+  expect(await page.locator('.study').allTextContents()).toEqual(found);
+});
+
+test('a long name stays readable, and its full text at hand', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'sonar');
+  await press(page, 'Keep');
+  await press(page, 'Rename or delete Sonar');
+  const name = 'The harbor at Whitby early one morning';
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.keyboard.press('Enter');
+  await page.locator('.kept .study').click();
+  const title = page.getByRole('heading', { name: name });
+  await expect(title).toHaveAttribute('title', name);
+  const size = await title
+    .locator('[aria-hidden]')
+    .evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+  expect(size).toBeGreaterThanOrEqual(14);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('keeping, renaming and deleting say so when they fail', async ({ page }) => {
+  await open(page, 'sonar');
+  await press(page, 'Keep');
+  await page.evaluate(() => {
+    const [item] = JSON.parse(localStorage.getItem('moire.saved') ?? '[]');
+    const many = Array.from({ length: 200 }, (_, i) => ({ ...item, id: `${i}`, name: `No. ${i}` }));
+    localStorage.setItem('moire.saved', JSON.stringify(many));
+  });
+  await page.reload();
+  await press(page, 'Keep');
+  await expect(page.getByRole('status')).toContainText('The library holds 200 kept artworks.');
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    };
+  });
+  await press(page, 'Rename or delete No. 0');
+  await page.getByLabel('Name', { exact: true }).fill('Harbor');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status')).toContainText('did not let the page change what is kept');
+});
+
 test('keeping says so when the browser stores nothing', async ({ page }) => {
   await page.addInitScript(() => {
     Storage.prototype.setItem = () => {
@@ -233,6 +284,50 @@ test('at 400% zoom the artwork and every control can be reached', async ({ page 
   expect(thumb.x - (word.x + word.width)).toBeLessThan(40);
 });
 
+for (const [tab, least] of [
+  ['Library', 5],
+  ['Form', 8],
+  ['Plates', 8],
+  ['Color', 8],
+  ['Motion', 1],
+  ['Save', 3],
+] as const) {
+  test(`at 400% zoom the tab bar never covers what has focus in ${tab}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 225 });
+    await open(page, 'bathysphere');
+    await page.getByRole('tab', { name: tab }).click();
+    await page.getByRole('tabpanel', { name: tab }).focus();
+    const covered: string[] = [];
+    let count = 0;
+    for (; count < 30; count++) {
+      await page.keyboard.press('Tab');
+      const stop = await page.evaluate(() => {
+        const element = document.activeElement;
+        const bar = document.querySelector('.tabs');
+        if (!element || !bar || bar.contains(element) || !element.closest('.pages')) return null;
+        const over = element.getBoundingClientRect().bottom - bar.getBoundingClientRect().top;
+        return { name: element.getAttribute('aria-label') ?? element.textContent, over };
+      });
+      if (!stop) break;
+      if (stop.over > 0.5) covered.push(`${stop.name}: ${stop.over}`);
+    }
+    expect(count).toBeGreaterThan(least);
+    expect(covered).toEqual([]);
+  });
+}
+
+test('the chosen line of a menu is outlined for the keyboard', async ({ page }) => {
+  await open(page, 'free-fall');
+  await page.getByRole('button', { name: 'Presets' }).focus();
+  await page.keyboard.press('Enter');
+  const item = page.locator('.menu-item[data-highlighted]');
+  await expect(item).toHaveText('Copy motion');
+  await expect(item).toHaveCSS('outline-style', 'solid');
+  await expect(item).toHaveCSS('outline-width', '2px');
+  // The widths of the menu and the dialog are their own.
+  await expect.poll(async () => (await page.getByRole('menu').boundingBox())?.width).toBe(272);
+});
+
 test('controls can be seen in colors the reader chose', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await open(page, 'origami');
@@ -291,4 +386,50 @@ test('kept artworks that look the same are told apart', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(kept).toHaveCount(2);
   await expect(page.locator('.kept .study', { hasText: 'Deep water' })).toBeFocused();
+});
+
+test('a panel leaves before the artwork is resized, once', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page);
+  const library = page.getByRole('navigation', { name: 'Library' });
+  await expect(library).toBeVisible();
+  await page.evaluate(() => {
+    const widths: number[] = [];
+    Object.assign(window, { widths });
+    new ResizeObserver(([entry]) => widths.push(entry?.contentRect.width ?? 0)).observe(
+      document.querySelector('.artwork') as Element,
+    );
+  });
+  await press(page, 'Library');
+  await expect(library).toHaveCount(0);
+  await press(page, 'Library');
+  await expect(library).toHaveAttribute('data-moves', 'in');
+  await page.waitForTimeout(300);
+  const widths = await page.evaluate(() => (window as unknown as { widths: number[] }).widths);
+  expect(widths).toEqual([736, 936, 736]);
+});
+
+test('the chosen mark slides for a pointer, not for keys or with reduced motion', async ({
+  page,
+}) => {
+  await open(page);
+  const forms = page.getByRole('radiogroup', { name: 'Form', exact: true });
+  /** How many marks and sliders are on their way right after a form is chosen. */
+  const moving = async (choose: () => Promise<void>) => {
+    await page.evaluate(() => {
+      const animate = Element.prototype.animate;
+      Object.assign(window, { slid: 0 });
+      Element.prototype.animate = function (...args) {
+        if (this.matches('.tile')) Object.assign(window, { slid: 1 });
+        return animate.apply(this, args);
+      };
+    });
+    await choose();
+    return page.evaluate(() => (window as unknown as { slid: number }).slid);
+  };
+  expect(await moving(() => forms.getByRole('radio', { name: 'Fold' }).click())).toBe(1);
+  expect(await moving(() => page.keyboard.press('ArrowRight'))).toBe(0);
+  await expect(forms.getByRole('radio', { name: 'Twist' })).toBeChecked();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await moving(() => forms.getByRole('radio', { name: 'Lens' }).click())).toBe(0);
 });

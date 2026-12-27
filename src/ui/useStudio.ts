@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import {
   type Composition,
   type Form,
@@ -61,7 +61,18 @@ const fromStudy = (study: Study): Entry => ({
 
 const entryOf = ({ composition, base, study }: State): Entry => ({ composition, base, study });
 
-const isSame = (a: Composition, b: Composition) => encode(a) === encode(b);
+const codes = new WeakMap<Composition, string>();
+
+/** What a link says about an artwork. Asked for several times after each change, so it is kept. */
+export function codeOf(composition: Composition): string {
+  const known = codes.get(composition);
+  if (known !== undefined) return known;
+  const code = encode(composition);
+  codes.set(composition, code);
+  return code;
+}
+
+const isSame = (a: Composition, b: Composition) => codeOf(a) === codeOf(b);
 
 interface Step {
   action: Action;
@@ -147,7 +158,7 @@ function start(): State {
 /** What the address says after `#`: the study's name while untouched, otherwise every value. */
 export function addressOf(composition: Composition): string {
   const study = STUDIES.find((candidate) => isSame(candidate.composition, composition));
-  return study ? study.id : encode(composition);
+  return study ? study.id : codeOf(composition);
 }
 
 /** Numbers each press of a mouse button, pen or first finger. Returns 0 while nothing is pressed. */
@@ -259,7 +270,36 @@ export function useStudio({ playhead, live, onHold }: StudioOptions) {
     [edit],
   );
 
+  /** None of these change, so that what only uses them need not be drawn again. */
+  const actions = useMemo(
+    () => ({
+      edit,
+      editWhole,
+      editMotion,
+      editForm,
+      editPlate,
+      setSeed: (seed: number) =>
+        edit('seed', (current) => ({ ...current, seed: toSeed(seed, current.seed) })),
+      openStudy: (study: Study) => openEntry(study.composition, study),
+      /** Open an artwork that is not a study, or the study it turns out to be. */
+      openArtwork: (made: Composition) =>
+        openEntry(made, STUDIES.find((item) => isSame(item.composition, made)) ?? null),
+      shuffle: (seed: number) => openEntry(compose(seed), null),
+      vary: (seed: number) =>
+        dispatch({ type: 'jump', change: ({ composition }) => vary(composition, seed) }),
+      reset: () => dispatch({ type: 'jump', change: ({ base }) => base }),
+      /** Keep the moment on screen, when the artwork is about to stop. */
+      settle: () => dispatch({ type: 'settle' }),
+      undo: () => dispatch({ type: 'undo' }),
+      redo: () => dispatch({ type: 'redo' }),
+      /** The artwork as it is when this is called. */
+      latest: () => latest.current,
+    }),
+    [dispatch, edit, editWhole, editMotion, editForm, editPlate, openEntry],
+  );
+
   return {
+    ...actions,
     composition,
     playhead,
     study: state.study,
@@ -268,25 +308,6 @@ export function useStudio({ playhead, live, onHold }: StudioOptions) {
     isEdited: !isSame(composition, state.base),
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
-    edit,
-    editWhole,
-    editMotion,
-    editForm,
-    editPlate,
-    setSeed: (seed: number) =>
-      edit('seed', (current) => ({ ...current, seed: toSeed(seed, current.seed) })),
-    openStudy: (study: Study) => openEntry(study.composition, study),
-    /** Open an artwork that is not a study, or the study it turns out to be. */
-    openArtwork: (made: Composition) =>
-      openEntry(made, STUDIES.find((item) => isSame(item.composition, made)) ?? null),
-    shuffle: (seed: number) => openEntry(compose(seed), null),
-    vary: (seed: number) =>
-      dispatch({ type: 'jump', change: ({ composition }) => vary(composition, seed) }),
-    reset: () => dispatch({ type: 'jump', change: ({ base }) => base }),
-    /** Keep the moment on screen, when the artwork is about to stop. */
-    settle: () => dispatch({ type: 'settle' }),
-    undo: () => dispatch({ type: 'undo' }),
-    redo: () => dispatch({ type: 'redo' }),
   };
 }
 
