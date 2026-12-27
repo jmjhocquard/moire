@@ -229,7 +229,8 @@ test('a copied link opens the same artwork elsewhere', async ({ page, context, b
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page);
   await press(page, 'Shuffle');
-  await type(page, 'Plate A weight value', '33');
+  // Every artwork has a zoom, while the settings of a plate depend on the pattern that was drawn.
+  await type(page, 'Finish zoom value', '133');
   const shared = await composition(page);
   await openSave(page);
   await press(page, 'Copy link');
