@@ -1,19 +1,17 @@
 import { RotateCcw } from 'lucide-react';
-import {
-  type CSSProperties,
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-  useRef,
-} from 'react';
+import { type CSSProperties, type KeyboardEvent, memo, type PointerEvent, useRef } from 'react';
 import { type Range, snap } from '../engine/composition';
+import type { Path } from '../engine/timeline';
+import { KeyButton } from './KeyButton';
 import { NumberInput } from './NumberInput';
 import { travelOf, valueAt } from './scale';
 
 /** How far a finger goes across before it moves the slider, in pixels. Until then it may be scrolling. */
 const ACROSS = 6;
 
-interface RowProps {
+interface RowProps extends Range {
+  /** Which setting this is, for `onSet`. */
+  field: string;
   /** Shown beside the slider. */
   label: string;
   /** Says which section the row belongs to, for screen readers. */
@@ -22,12 +20,13 @@ interface RowProps {
   value: number;
   /** The value Reset returns to, marked on the slider. */
   origin: number;
-  range: Range;
-  onChange(value: number): void;
-  /** Puts the original value back. Without it there is nothing to go back to. */
-  onReset?: (() => void) | undefined;
-  /** A button for the timeline. */
-  mark?: ReactNode;
+  /** Whether there is an original value to go back to. */
+  canReset: boolean;
+  /** Has to stay the same function, or every row is drawn again whenever one changes. */
+  onSet(field: string, value: number): void;
+  /** Where the setting is on the timeline, and what it is called there. */
+  path: Path;
+  pathLabel: string;
 }
 
 /**
@@ -35,15 +34,17 @@ interface RowProps {
  * keyboard and assistive technology in real units, while the pointer follows the drawn scale, which
  * may give small values more room.
  */
-export function Row(props: RowProps) {
-  const { label, subject, unit = '', value, origin, range, onChange, onReset, mark } = props;
+export const Row = memo(function Row(props: RowProps) {
+  const { field, label, subject, unit = '', value, origin, canReset, onSet } = props;
+  const { min, max, step, path, pathLabel } = props;
+  const range: Range = props;
+  const onChange = (next: number) => onSet(field, next);
   const track = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   /** The pointer on the slider, where it came down, and the value to go back to. */
   const hold = useRef<{ id: number; x: number; y: number; from: number; moves: boolean } | null>(
     null,
   );
-  const { min, max, step } = range;
   const name = `${subject} ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
   const travel = travelOf(value, range);
   // Between two keys a value may lie between two steps.
@@ -119,15 +120,15 @@ export function Row(props: RowProps) {
 
   return (
     <div className="row">
-      {mark}
-      {onReset ? (
+      <KeyButton paths={[path]} name={pathLabel} />
+      {canReset ? (
         <button
           type="button"
           className="row-label reset"
           aria-label={`Put ${name} back to ${origin}${unit}`}
           title={`Back to ${origin}${unit}`}
           onClick={() => {
-            onReset();
+            onChange(origin);
             // This button is only here while there is something to go back to.
             input.current?.focus({ preventScroll: true });
           }}
@@ -185,4 +186,4 @@ export function Row(props: RowProps) {
       </span>
     </div>
   );
-}
+});

@@ -1,15 +1,17 @@
 import { Switch } from '@base-ui/react/switch';
 import { Toggle } from '@base-ui/react/toggle';
 import { Dices, Move } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BLENDS,
   type Composition,
   FINISH_RANGES,
   FORM_RANGES,
   FORMS,
+  type FormKind,
   MAX_SEED,
   PATTERNS,
+  type Pattern,
   PLATE_IDS,
   type PlateId,
   POSITION,
@@ -27,7 +29,7 @@ import {
   usesSeed,
 } from '../engine/controls';
 import { fringeSpacing } from '../engine/measure';
-import { trackOf } from '../engine/timeline';
+import { type Path, trackOf } from '../engine/timeline';
 import { applyPalette, PALETTES } from '../engine/variation';
 import { Choice } from './Choice';
 import {
@@ -47,7 +49,6 @@ import { NumberInput } from './NumberInput';
 import { Glyph } from './Picture';
 import { useShown } from './playhead';
 import { Row } from './Row';
-import type { Selection } from './track';
 import type { Studio } from './useStudio';
 
 export interface SectionProps {
@@ -55,14 +56,6 @@ export interface SectionProps {
   /** What a drag on the artwork moves now. */
   target: Target | null;
   onTarget(target: Target): void;
-  /** Called with a new key. Without it the settings show no buttons for keys. */
-  onKey?: ((selection: Selection) => void) | undefined;
-}
-
-/** A button for each setting that puts a key on the timeline, where there is one. */
-function markFor(studio: Studio, onKey: SectionProps['onKey']) {
-  return (name: string, ...paths: string[]) =>
-    onKey && <KeyButton studio={studio} paths={paths} name={name} onSelect={onKey} />;
 }
 
 /** Nothing to reset to while a setting moves, since then its keys hold the values. */
@@ -82,7 +75,8 @@ const BLEND_OPTIONS = BLENDS.map((value) => ({ value, label: BLEND_NAMES[value] 
 const TONE_OPTIONS = TONES.map((value) => ({ value, label: TONE_NAMES[value] }));
 
 interface PositionProps {
-  mark?: ReactNode;
+  /** Its two paths on the timeline. */
+  paths: [Path, Path];
   subject: string;
   x: number;
   y: number;
@@ -124,10 +118,10 @@ function Gallery<T extends string>(props: GalleryProps<T>) {
 }
 
 /** Where the center sits, and whether dragging the artwork moves it. */
-function Position({ subject, x, y, active, onActivate, onChange, mark }: PositionProps) {
+function Position({ subject, x, y, active, onActivate, onChange, paths }: PositionProps) {
   return (
     <div className="row position">
-      {mark}
+      <KeyButton paths={paths} name={`${subject} position`} />
       <span className="row-label" aria-hidden="true">
         Position
       </span>
@@ -197,25 +191,29 @@ function Unseen({ studio, what }: { studio: Studio; what: Hidden['what'] }) {
   );
 }
 
-export function FormSection({ studio, target, onTarget, onKey }: SectionProps) {
+export function FormSection({ studio, target, onTarget }: SectionProps) {
   const { composition, base, edit, editForm, setSeed } = studio;
   const { form, seed } = useShown(studio);
-  const mark = markFor(studio, onKey);
   const ranges = FORM_RANGES[form.kind];
   const origins =
     base.form.kind === form.kind ? base.form : { ...form, ...FORM_DEFAULTS[form.kind] };
+  const set = useCallback((key: string, value: number) => editForm({ [key]: value }), [editForm]);
+  const choose = useCallback(
+    (kind: FormKind) => {
+      edit('kind', (current) => chooseForm(current, kind));
+      onTarget('form');
+    },
+    [edit, onTarget],
+  );
   return (
     <section className="section" aria-label="Form">
       <Gallery
         name="Form"
-        hint="the surface that bends the plates"
+        hint="what bends the plates"
         value={form.kind}
         options={FORM_OPTIONS}
         across={FORM_OPTIONS.length}
-        onChange={(kind) => {
-          edit('kind', (current) => chooseForm(current, kind));
-          onTarget('form');
-        }}
+        onChange={choose}
       />
       <div className="rows">
         {form.kind === 'flat' && (
@@ -233,14 +231,12 @@ export function FormSection({ studio, target, onTarget, onKey }: SectionProps) {
             unit={unit}
             value={form[key]}
             origin={origins[key]}
-            range={ranges[key]}
-            onChange={(value) => editForm({ [key]: value })}
-            onReset={
-              form[key] !== origins[key] && resets(studio, `form.${key}`)
-                ? () => editForm({ [key]: origins[key] })
-                : undefined
-            }
-            mark={mark(pathName(`form.${key}`, composition), `form.${key}`)}
+            {...ranges[key]}
+            field={key}
+            onSet={set}
+            canReset={form[key] !== origins[key] && resets(studio, `form.${key}`)}
+            path={`form.${key}`}
+            pathLabel={pathName(`form.${key}`, composition)}
           />
         ))}
         {usesSeed(composition) && (
@@ -276,7 +272,7 @@ export function FormSection({ studio, target, onTarget, onKey }: SectionProps) {
             active={target === 'form'}
             onActivate={() => onTarget('form')}
             onChange={editForm}
-            mark={mark('Form position', 'form.x', 'form.y')}
+            paths={['form.x', 'form.y']}
           />
         )}
         <Unseen studio={studio} what="form" />
@@ -306,15 +302,22 @@ interface PlateSectionProps extends SectionProps {
 }
 
 export function PlateSection(props: PlateSectionProps) {
-  const { studio, id, onPlate, target, onTarget, withColor, onKey } = props;
+  const { studio, id, onPlate, target, onTarget, withColor } = props;
   const { composition, base, edit, editPlate } = studio;
   const plate = useShown(studio)[id];
-  const mark = markFor(studio, onKey);
   // Another pattern goes back to what choosing it gives.
   const origins = useMemo(
     () =>
       base[id].pattern === plate.pattern ? base[id] : choosePattern(base, id, plate.pattern)[id],
     [base, id, plate.pattern],
+  );
+  const set = useCallback(
+    (key: string, value: number) => editPlate(id, { [key]: value }),
+    [editPlate, id],
+  );
+  const choose = useCallback(
+    (pattern: Pattern) => edit(`${id} pattern`, (current) => choosePattern(current, id, pattern)),
+    [edit, id],
   );
   const name = `Plate ${id.toUpperCase()}`;
   const power = useRef<HTMLElement>(null);
@@ -362,13 +365,11 @@ export function PlateSection(props: PlateSectionProps) {
           <Gallery
             name="Pattern"
             label={`${name} pattern`}
-            hint={id === 'a' ? 'printed first, under the others' : 'measured against plate A'}
+            hint={id === 'a' ? 'printed first' : 'measured against plate A'}
             value={plate.pattern}
             options={PATTERN_OPTIONS}
             across={8}
-            onChange={(pattern) =>
-              edit(`${id} pattern`, (current) => choosePattern(current, id, pattern))
-            }
+            onChange={choose}
           />
           <div className="rows">
             {plateFields(id, composition).map(({ key, label, unit }) => (
@@ -379,14 +380,12 @@ export function PlateSection(props: PlateSectionProps) {
                 unit={unit}
                 value={plate[key]}
                 origin={origins[key]}
-                range={plateRange(id, plate, key)}
-                onChange={(value) => editPlate(id, { [key]: value })}
-                onReset={
-                  plate[key] !== origins[key] && resets(studio, `${id}.${key}`)
-                    ? () => editPlate(id, { [key]: origins[key] })
-                    : undefined
-                }
-                mark={mark(pathName(`${id}.${key}`, composition), `${id}.${key}`)}
+                {...plateRange(id, plate, key)}
+                field={key}
+                onSet={set}
+                canReset={plate[key] !== origins[key] && resets(studio, `${id}.${key}`)}
+                path={`${id}.${key}`}
+                pathLabel={pathName(`${id}.${key}`, composition)}
               />
             ))}
             {plateKeys(id, composition).includes('x') && (
@@ -397,11 +396,11 @@ export function PlateSection(props: PlateSectionProps) {
                 active={target === id}
                 onActivate={() => onTarget(id)}
                 onChange={(change) => editPlate(id, change)}
-                mark={mark(`${name} position`, `${id}.x`, `${id}.y`)}
+                paths={[`${id}.x`, `${id}.y`]}
               />
             )}
           </div>
-          {withColor && <PlateColor studio={studio} id={id} onKey={onKey} />}
+          {withColor && <PlateColor studio={studio} id={id} />}
           <Unseen studio={studio} what={id} />
           <FringeReading composition={composition} id={id} />
         </>
@@ -429,9 +428,9 @@ export function PlateSection(props: PlateSectionProps) {
   );
 }
 
-type ColorProps = Pick<SectionProps, 'studio' | 'onKey'>;
+type ColorProps = Pick<SectionProps, 'studio'>;
 
-export function PlateColor({ studio, id, onKey }: ColorProps & { id: PlateId }) {
+export function PlateColor({ studio, id }: ColorProps & { id: PlateId }) {
   const { editPlate } = studio;
   const composition = useShown(studio);
   const plate = composition[id];
@@ -439,14 +438,10 @@ export function PlateColor({ studio, id, onKey }: ColorProps & { id: PlateId }) 
   return (
     <div className="plate-color">
       <div className="color-row">
-        {onKey && (
-          <KeyButton
-            studio={studio}
-            paths={plate.inks.map((_, i) => `${id}.ink.${i}`)}
-            name={`the inks of ${name}`}
-            onSelect={onKey}
-          />
-        )}
+        <KeyButton
+          paths={plate.inks.map((_, i) => `${id}.ink.${i}`)}
+          name={`the inks of ${name}`}
+        />
         <span aria-hidden="true">Inks</span>
         <Inks id={id} composition={composition} onChange={(change) => editPlate(id, change)} />
       </div>
@@ -478,40 +473,39 @@ export function PlateColor({ studio, id, onKey }: ColorProps & { id: PlateId }) 
 }
 
 /** What happens to the whole sheet once it is printed. */
-export function FinishSection({ studio, onKey }: ColorProps) {
+export function FinishSection({ studio }: ColorProps) {
   const { composition, base, edit } = studio;
   const { finish } = useShown(studio);
-  const mark = markFor(studio, onKey);
+  const set = useCallback(
+    (key: string, value: number) =>
+      edit(`finish ${key}`, (current) => ({
+        ...current,
+        finish: { ...current.finish, [key]: value },
+      })),
+    [edit],
+  );
   return (
     <section className="section" aria-label="Finish">
       <div className="section-head">
         <h3>Finish</h3>
         <p className="quiet">the whole sheet, once printed</p>
       </div>
-      {FINISH_FIELDS.map(({ key, label, unit }) => {
-        const set = (value: number) =>
-          edit(`finish ${key}`, (current) => ({
-            ...current,
-            finish: { ...current.finish, [key]: value },
-          }));
-        const isChanged = finish[key] !== base.finish[key];
-        return (
-          <Row
-            key={key}
-            subject="Finish"
-            label={label}
-            unit={unit}
-            value={finish[key]}
-            origin={base.finish[key]}
-            range={FINISH_RANGES[key]}
-            onChange={set}
-            onReset={
-              isChanged && resets(studio, `finish.${key}`) ? () => set(base.finish[key]) : undefined
-            }
-            mark={mark(label, `finish.${key}`)}
-          />
-        );
-      })}
+      {FINISH_FIELDS.map(({ key, label, unit }) => (
+        <Row
+          key={key}
+          subject="Finish"
+          label={label}
+          unit={unit}
+          value={finish[key]}
+          origin={base.finish[key]}
+          {...FINISH_RANGES[key]}
+          field={key}
+          onSet={set}
+          canReset={finish[key] !== base.finish[key] && resets(studio, `finish.${key}`)}
+          path={`finish.${key}`}
+          pathLabel={label}
+        />
+      ))}
       {composition.finish.grain > 0 && (
         <p className="hint">Grain is made of pixels. A saved SVG leaves it out.</p>
       )}
@@ -523,7 +517,7 @@ export function FinishSection({ studio, onKey }: ColorProps) {
 const stripesOf = (inks: readonly string[]) =>
   Array.from({ length: Math.ceil(4 / inks.length) * inks.length }, (_, i) => inks[i % inks.length]);
 
-export function ColorSection({ studio, onKey, children }: ColorProps & { children?: ReactNode }) {
+export function ColorSection({ studio, children }: ColorProps & { children?: ReactNode }) {
   const { edit } = studio;
   const composition = useShown(studio);
   const colors = usedColors(composition);
@@ -557,9 +551,7 @@ export function ColorSection({ studio, onKey, children }: ColorProps & { childre
         })}
       </div>
       <div className="color-row">
-        {onKey && (
-          <KeyButton studio={studio} paths={['ground']} name="the background" onSelect={onKey} />
-        )}
+        <KeyButton paths={['ground']} name="the background" />
         <span aria-hidden="true">Background</span>
         <Ink
           subject="Background"

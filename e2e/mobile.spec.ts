@@ -229,3 +229,30 @@ test('nothing overlaps on the narrowest phones, while it moves or saves', async 
   if (!drag || !across) throw new Error('No position');
   expect(drag.x + drag.width).toBeLessThanOrEqual(across.x);
 });
+
+test('in landscape no control is under the notch', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium can pretend to have one.');
+  await page.setViewportSize({ width: 844, height: 390 });
+  const session = await page.context().newCDPSession(page);
+  const insets = { left: 47, right: 47, bottom: 21 };
+  await session.send('Emulation.setSafeAreaInsetsOverride', { insets });
+  await open(page);
+  /** Buttons and tabs that reach into the margins, apart from strips that scroll. */
+  const under = () =>
+    page.evaluate(
+      ({ left, right }) =>
+        [...document.querySelectorAll('button, [role=tab], .slider, .number')].flatMap((item) => {
+          const box = item.getBoundingClientRect();
+          const isOut = box.left < left || box.right > innerWidth - right;
+          return box.width && isOut ? [item.textContent || item.className] : [];
+        }),
+      insets,
+    );
+  for (const name of ['Form', 'Plates', 'Motion', 'Save']) {
+    await page.getByRole('tab', { name }).click();
+    expect(await under(), name).toEqual([]);
+  }
+  await press(page, 'Hide controls');
+  await expect(page.getByRole('button', { name: 'Show controls' })).toBeVisible();
+  expect(await under(), 'bare').toEqual([]);
+});

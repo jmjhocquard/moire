@@ -1,26 +1,27 @@
 import { Popover } from '@base-ui/react/popover';
 import { BookmarkPlus, Ellipsis, Search, Trash2 } from 'lucide-react';
-import { type KeyboardEvent, type Ref, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, memo, type Ref, useMemo, useRef, useState } from 'react';
 import type { Composition } from '../engine/composition';
-import { CATEGORIES, type Category, categoryOf, STUDIES } from '../engine/studies';
+import { CATEGORIES, type Category, categoryOf, STUDIES, type Study } from '../engine/studies';
 import { describeArtwork } from './copy';
 import { focusLater } from './focus';
 import type { Moves } from './motion';
 import { Picture } from './Picture';
 import { compositionOf, type Saved, useSaved } from './saved';
-import type { Studio } from './useStudio';
 
 type Shelf = 'All' | Category | 'Kept';
 
 interface LibraryProps {
   moves?: Moves | undefined;
-  studio: Studio;
+  /** The study that is open, unless an artwork kept here is. */
+  study: Study | null;
+  onStudy(study: Study): void;
+  /** The artwork to keep, asked for once it is wanted. */
+  latest(): Composition;
   /** The name to suggest for an artwork that is kept. */
   name: string;
   /** The kept artwork that is open. */
   own: Saved | undefined;
-  /** Whether it was picked here, rather than a study that looks the same. */
-  isOwn: boolean;
   onPick(id: string, composition: Composition): void;
   onMessage(text: string, undo?: () => void): void;
   ref?: Ref<HTMLElement>;
@@ -111,11 +112,9 @@ function walk(event: KeyboardEvent<HTMLElement>) {
   items[Math.min(items.length - 1, Math.max(0, next))]?.focus();
 }
 
-/** Every study by kind, and the artworks kept in this browser. */
-export function Library(props: LibraryProps) {
-  const { studio, name, own: opened, isOwn, onPick, onMessage, moves, ref } = props;
-  const { composition } = studio;
-  const study = isOwn ? null : studio.study;
+/** Every study by kind, and the artworks kept in this browser. Nothing here follows a slider. */
+export const Library = memo(function Library(props: LibraryProps) {
+  const { study, onStudy, latest, name, own: opened, onPick, onMessage, moves, ref } = props;
   const saved = useSaved();
   const [shelf, setShelf] = useState<Shelf>('All');
   const [text, setText] = useState('');
@@ -197,7 +196,7 @@ export function Library(props: LibraryProps) {
           type="button"
           className="tool"
           onClick={() => {
-            const done = saved.add(name, composition);
+            const done = saved.add(name, latest());
             if (done) setText('');
             // Otherwise nothing would show that it is there.
             if (done && shelf !== 'All') setShelf('Kept');
@@ -240,7 +239,7 @@ export function Library(props: LibraryProps) {
             className="study"
             tabIndex={item.id === stop ? 0 : -1}
             aria-pressed={item === study}
-            onClick={() => studio.openStudy(item)}
+            onClick={() => onStudy(item)}
           >
             <Picture composition={item.composition} width={88} height={66} zoom={1.5} />
             <span>{item.name}</span>
@@ -256,4 +255,4 @@ export function Library(props: LibraryProps) {
       </div>
     </nav>
   );
-}
+});

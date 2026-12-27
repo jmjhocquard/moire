@@ -1,6 +1,6 @@
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
-import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from 'react';
+import { type CSSProperties, memo, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { useSlidingMark } from './motion';
 
 interface ChoiceProps<T extends string> {
@@ -23,8 +23,7 @@ interface ChoiceProps<T extends string> {
   onPoint?: (value: T | null) => void;
 }
 
-/** One of several, as words or as pictures. */
-export function Choice<T extends string>(props: ChoiceProps<T>) {
+function AnyChoice<T extends string>(props: ChoiceProps<T>) {
   const { label, value, options, onChange, across, onPoint } = props;
   const group = useRef<HTMLDivElement>(null);
   const isGallery = across !== undefined;
@@ -70,3 +69,6 @@ export function Choice<T extends string>(props: ChoiceProps<T>) {
     </RadioGroup>
   );
 }
+
+/** One of several, as words or as pictures. */
+export const Choice = memo(AnyChoice) as typeof AnyChoice;

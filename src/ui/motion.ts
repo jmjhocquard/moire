@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 /** These go with the tokens of the same name in styles.css. */
 const MOVE_MS = 200;
@@ -81,8 +81,9 @@ export function usePresence(open: boolean, leaves: boolean): { present: boolean;
     const timer = setTimeout(() => setPresent(false), LEAVE_MS);
     return () => clearTimeout(timer);
   }, [open, present]);
-  return {
-    present: open || present,
-    moves: { 'data-moves': open ? (moved ? 'in' : undefined) : 'out', inert: !open },
-  };
+  const moves = useMemo<Moves>(
+    () => ({ 'data-moves': open ? (moved ? 'in' : undefined) : 'out', inert: !open }),
+    [open, moved],
+  );
+  return { present: open || present, moves };
 }

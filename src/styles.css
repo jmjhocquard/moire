@@ -7,9 +7,10 @@
   text-size-adjust: 100%;
   /* Height of anything that can be pressed. */
   --target: 1.625rem;
-  /* An answer to the hand, something that moves, and a new artwork. The last two are in motion.ts too. */
+  /* An answer to the hand, something that moves, a panel that goes, and a new artwork. motion.ts has them too. */
   --quick: 120ms;
   --move: 200ms;
+  --leave: 160ms;
   --print: 320ms;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -184,13 +185,19 @@ svg {
 /* Wide enough for the artwork and the controls side by side. */
 @media (min-width: 560px) and (min-aspect-ratio: 5 / 6) {
   .app[data-layout='tabs'] {
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr) 20rem;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) calc(20rem + env(safe-area-inset-right));
+  }
+
+  /* Clear of the notch, on whichever side it is. */
+  .pocket {
+    padding-right: env(safe-area-inset-right);
   }
 
   /* On the other side from the tab bar, where the other thumb is. */
   .app[data-layout='tabs']:not([data-bare]) .overlay {
     right: auto;
     left: 0;
+    padding: 0 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
 }
 
@@ -227,6 +234,10 @@ svg {
 
 .app[data-bare] > .sheet {
   grid-area: 1 / 1;
+}
+
+.app[data-bare] .overlay {
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
 }
 
 /* ---------------------------------------------------------------- Artwork */
@@ -460,7 +471,6 @@ select {
   width: 100%;
   outline: 0 solid var(--text);
   outline-offset: -3px;
-  transition: outline-width var(--quick) ease-out;
 }
 
 .study[aria-pressed='true'] {
@@ -813,6 +823,9 @@ select {
   flex: 1;
   padding: 0.25rem;
   isolation: isolate;
+  transition:
+    color var(--move) var(--ease-in-out),
+    scale var(--quick) ease-out;
 }
 
 .tile::before {
@@ -977,7 +990,7 @@ select {
  */
 .vernier {
   position: absolute;
-  inset: -6px 0;
+  inset: -6px -1px -6px 0;
   overflow: clip;
   opacity: 0;
   transition: opacity var(--quick) ease-out;
@@ -1040,12 +1053,13 @@ select {
 
 /* In the margin, so that no row changes when keys come. It is wider than the margin, to be easier to hit. */
 .key-button {
+  --wide: 1.5rem;
   position: absolute;
   z-index: 1;
   left: calc(var(--gutter) * -1);
-  width: 1.5rem;
+  width: var(--wide);
   height: 100%;
-  padding-right: calc(1.5rem - var(--gutter));
+  padding-right: calc(var(--wide) - var(--gutter));
   display: grid;
   place-items: center;
 }
@@ -1056,8 +1070,7 @@ select {
 
 @media (pointer: coarse) {
   .key-button {
-    width: 1.75rem;
-    padding-right: calc(1.75rem - var(--gutter));
+    --wide: 1.75rem;
   }
 }
 
@@ -1214,6 +1227,7 @@ select {
 }
 
 .switch {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1229,26 +1243,19 @@ select {
   border: 1px solid var(--text);
 }
 
+/* Hollow while it is off, like the mark of a plate. */
 .switch-thumb {
   position: absolute;
+  right: 1.125rem;
   width: 0.75rem;
   height: 0.75rem;
-  background: var(--text);
-  opacity: 0.45;
+  border: 1px solid var(--text);
   transition: translate var(--move) var(--ease-in-out);
 }
 
-.switch {
-  position: relative;
-}
-
-.switch .switch-thumb {
-  right: 1.125rem;
-}
-
-.switch[data-checked] .switch-thumb {
+.switch-thumb[data-checked] {
   translate: 1rem 0;
-  opacity: 1;
+  background: var(--text);
 }
 
 .plate-color {
@@ -1265,10 +1272,6 @@ select {
 .used {
   display: flex;
   gap: 0.25rem;
-}
-
-.used {
-  flex-wrap: wrap;
 }
 
 .inks .ink {
@@ -1764,6 +1767,7 @@ select {
 .toast {
   display: block;
   padding: 0.625rem 1rem;
+  padding-left: max(1rem, env(safe-area-inset-left));
   background: var(--text);
   color: var(--ground);
   font-weight: 600;
@@ -1795,7 +1799,7 @@ select {
 
 .app[data-layout='side'] > .library[data-moves='out'] {
   transform: translateX(-100%);
-  transition: transform 160ms var(--ease-in-out);
+  transition: transform var(--leave) var(--ease-in-out);
 }
 
 .app[data-layout='side'] .drawer[data-moves='in'] {
@@ -1804,7 +1808,7 @@ select {
 
 .app[data-layout='side'] .drawer[data-moves='out'] {
   transform: translateY(100%);
-  transition: transform 160ms var(--ease-in-out);
+  transition: transform var(--leave) var(--ease-in-out);
 }
 
 .app[data-layout='stack'] [data-moves='in'] {
@@ -1839,6 +1843,11 @@ select {
   justify-content: center;
   gap: 0.375rem;
   font-weight: 600;
+}
+
+.button {
+  border: 1px solid var(--text);
+  padding: 0 0.5rem;
 }
 
 .action + .action {
@@ -1879,16 +1888,9 @@ select {
 .lane-toggle,
 .overlay button,
 .study .picture,
-.tile,
 .action svg,
 .button svg {
   transition: scale var(--quick) ease-out;
-}
-
-.tile {
-  transition:
-    color var(--move) var(--ease-in-out),
-    scale var(--quick) ease-out;
 }
 
 :is(
@@ -1986,6 +1988,7 @@ select {
   width: 17rem;
   max-height: min(26rem, var(--available-height));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.375rem;
 }
 
@@ -2057,6 +2060,7 @@ select {
   width: 25rem;
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .dialog-head {
@@ -2150,6 +2154,7 @@ kbd {
 }
 
 .used {
+  flex-wrap: wrap;
   margin-top: 0.75rem;
 }
 
@@ -2267,11 +2272,6 @@ kbd {
   gap: 0.375rem;
 }
 
-.button {
-  border: 1px solid var(--text);
-  padding: 0 0.5rem;
-}
-
 .save-actions .button:last-child {
   grid-column: 1 / -1;
 }
@@ -2293,14 +2293,6 @@ kbd {
 
 .pocket .masthead {
   display: contents;
-}
-
-.pocket .heading .note {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 
 .pocket .tools {
@@ -2475,83 +2467,39 @@ kbd {
 
 /* ---------------------------------------------------------------- Colors chosen by the reader */
 
+/* Every color of the interface is one of six, so those take the reader's, and inks stay as they are. */
 @media (forced-colors: active) {
-  /* These show the artwork itself, or its colors. */
-  .picture,
-  .palette,
-  .palette span,
-  .ink,
-  .tint {
+  body {
     forced-color-adjust: none;
-  }
-
-  .glyph,
-  .track,
-  .thumb,
-  .switch-thumb,
-  .hand::before,
-  .hand::after,
-  .key[aria-pressed='true']::before,
-  .fill {
-    forced-color-adjust: none;
-    background: CanvasText;
-  }
-
-  .fill,
-  .hand::before,
-  .hand::after {
-    background: Highlight;
+    --ground: Canvas;
+    --text: CanvasText;
+    --quiet: CanvasText;
+    --line: CanvasText;
+    --faint: GrayText;
+    --accent: Highlight;
   }
 
   .option[data-checked],
   .grab[data-pressed],
   .tool[data-popup-open] {
-    forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
   }
 
-  .option[data-checked] .glyph {
-    background: HighlightText;
+  .option[data-checked] .tile {
+    color: HighlightText;
   }
 
-  .option :is(.option-name, .tile)::before {
+  .option[data-checked] :is(.option-name, .tile)::before {
     content: none;
   }
 
-  .key-button svg {
-    color: CanvasText;
-  }
-
-  .study .picture {
-    outline-color: Highlight;
-  }
-
-  .popup,
-  .status,
+  /* On the artwork, whose colors they cannot count on. */
+  .status:not(:empty),
   .overlay,
+  .spot span,
   .tooltip {
     border: 1px solid CanvasText;
-  }
-
-  .button,
-  .action {
-    border: 1px solid ButtonText;
-  }
-
-  .tool:is([aria-expanded='true'], [aria-pressed='true']),
-  .tab[data-active] {
-    text-decoration: underline 3px;
-  }
-
-  .lane-row .trace path,
-  .curve-button path,
-  .curve path:nth-child(n) {
-    stroke: CanvasText;
-  }
-
-  .curve circle {
-    fill: CanvasText;
   }
 }
 

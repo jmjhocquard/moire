@@ -8,6 +8,7 @@ import {
   Download,
   Images,
   Layers2,
+  type LucideIcon,
   Maximize,
   PanelBottomClose,
   PanelRightClose,
@@ -23,7 +24,7 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
-  type ReactNode,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -34,12 +35,12 @@ import {
 import { type Composition, MAX_SEED, PLATE_IDS, type PlateId } from '../engine/composition';
 import { download, pngBlob, svgBlob, traceSvg } from '../engine/export';
 import { FilmError, film } from '../engine/film';
-import { encode } from '../engine/share';
 import { STUDIES } from '../engine/studies';
 import { evaluate, isAnimated, toggleKeys, trackOf } from '../engine/timeline';
 import { Artwork } from './Artwork';
 import { fileStem, noteOf, titleOf } from './copy';
 import { type Target, targetOf } from './drag';
+import { Keying } from './KeyButton';
 import { Library } from './Library';
 import { print, usePresence } from './motion';
 import { createPlayhead } from './playhead';
@@ -53,7 +54,7 @@ import { Title, type TitleHandle } from './Title';
 import { themeOf } from './theme';
 import type { Selection } from './track';
 import { useLayout, useReducedMotion, useRoom, useTouch } from './useMedia';
-import { addressOf, useStudio } from './useStudio';
+import { addressOf, codeOf, useStudio } from './useStudio';
 
 const SOURCE = 'https://github.com/jmjhocquard/moire';
 const isTyping = ({ target }: KeyboardEvent) =>
@@ -69,12 +70,13 @@ interface Notice {
 
 interface IconButtonProps {
   label: string;
+  icon: LucideIcon;
   disabled?: boolean;
   onClick(): void;
-  children: ReactNode;
 }
 
-function IconButton({ label, disabled = false, onClick, children }: IconButtonProps) {
+const IconButton = memo(function IconButton(props: IconButtonProps) {
+  const { label, icon: Icon, disabled = false, onClick } = props;
   return (
     <Tooltip.Root>
       <Tooltip.Trigger
@@ -83,7 +85,7 @@ function IconButton({ label, disabled = false, onClick, children }: IconButtonPr
         aria-disabled={disabled || undefined}
         onClick={() => !disabled && onClick()}
       >
-        {children}
+        <Icon aria-hidden="true" />
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner className="positioner" sideOffset={6} collisionPadding={8}>
@@ -92,7 +94,7 @@ function IconButton({ label, disabled = false, onClick, children }: IconButtonPr
       </Tooltip.Portal>
     </Tooltip.Root>
   );
-}
+});
 
 export function App() {
   const stage = useRef<Stage | null>(null);
@@ -101,7 +103,7 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const hold = useCallback(() => setPlaying(false), []);
   const studio = useStudio({ playhead, live, onHold: hold });
-  const { composition, base, study, isEdited, jumps, undo, redo } = studio;
+  const { composition, base, study, isEdited, jumps, undo, redo, reset, openArtwork } = studio;
   const calm = useReducedMotion();
   const layout = useLayout();
   const roomy = useRoom();
@@ -134,6 +136,13 @@ export function App() {
   /** The kept artwork that was picked, for as long as it is the one that is open. */
   const [picked, setPicked] = useState<{ id: string; base: Composition } | null>(null);
   const chosen = picked?.base === base ? picked.id : undefined;
+  const pick = useCallback(
+    (id: string, made: Composition) => {
+      setPicked({ id, base: made });
+      openArtwork(made);
+    },
+    [openArtwork],
+  );
   const own = useMemo(() => ownOf(list, base, chosen), [list, base, chosen]);
   // A study that was kept under another name goes by that name when it is opened from there.
   const isOwn = own !== undefined && own.id === chosen;
@@ -313,11 +322,13 @@ export function App() {
     setPlaying(false);
   }
 
-  function enter() {
+  const enter = useCallback(() => {
     setBare(true);
     // Phones may refuse, and the controls are gone either way.
     document.documentElement.requestFullscreen?.().catch(() => {});
-  }
+  }, []);
+  const hide = useCallback(() => setBare(true), []);
+  const help = useCallback(() => setHelps(true), []);
 
   function step(by: number) {
     const at = study ? STUDIES.indexOf(study) : -1;
@@ -353,13 +364,13 @@ export function App() {
         studio.editWhole(`key ${chosen.path}`, (now) => toggleKeys(now, [chosen.path], position));
       },
     },
-    { key: 'h', name: 'Show or hide the controls', run: () => (bare ? leave() : setBare(true)) },
+    { key: 'h', name: 'Show or hide the controls', run: () => (bare ? leave() : hide()) },
     { key: 'f', name: 'Full screen', run: () => (bare ? leave() : enter()) },
-    { key: '?', name: 'This list', run: () => setHelps(true) },
+    { key: '?', name: 'This list', run: help },
   ];
   const shortcutState = useShortcuts(shortcuts);
 
-  const stem = () => fileStem(study, composition.seed, encode(whole()) !== encode(studio.base));
+  const stem = () => fileStem(study, composition.seed, codeOf(whole()) !== codeOf(base));
 
   /** Make a file that takes a while, which can be canceled, and save it. */
   async function make(
@@ -500,7 +511,7 @@ export function App() {
             Full screen
           </button>
           {touch && (
-            <button type="button" className="source" onClick={() => setHelps(true)}>
+            <button type="button" className="source" onClick={help}>
               Help
             </button>
           )}
@@ -512,59 +523,46 @@ export function App() {
     </div>
   );
 
+  // Inside the region of the tabs it would count as the header of the page.
+  const Heading = layout === 'tabs' ? 'div' : 'header';
   const heading = (
-    <header className="heading">
+    <Heading className="heading">
       <div className="masthead">
         {layout !== 'tabs' && brand}
         <div className="tools">
-          <IconButton label="Undo" disabled={!studio.canUndo} onClick={undo}>
-            <Undo2 aria-hidden="true" />
-          </IconButton>
-          <IconButton label="Redo" disabled={!studio.canRedo} onClick={redo}>
-            <Redo2 aria-hidden="true" />
-          </IconButton>
-          <IconButton label="Reset" disabled={!isEdited} onClick={studio.reset}>
-            <RotateCcw aria-hidden="true" />
-          </IconButton>
-          <IconButton label="Hide controls" onClick={() => setBare(true)}>
-            {layout === 'tabs' ? (
-              <PanelBottomClose aria-hidden="true" />
-            ) : (
-              <PanelRightClose aria-hidden="true" />
-            )}
-          </IconButton>
-          {layout !== 'tabs' && (
-            <IconButton label="Full screen" onClick={enter}>
-              <Maximize aria-hidden="true" />
-            </IconButton>
-          )}
+          <IconButton label="Undo" icon={Undo2} disabled={!studio.canUndo} onClick={undo} />
+          <IconButton label="Redo" icon={Redo2} disabled={!studio.canRedo} onClick={redo} />
+          <IconButton label="Reset" icon={RotateCcw} disabled={!isEdited} onClick={reset} />
+          <IconButton
+            label="Hide controls"
+            icon={layout === 'tabs' ? PanelBottomClose : PanelRightClose}
+            onClick={hide}
+          />
+          {layout !== 'tabs' && <IconButton label="Full screen" icon={Maximize} onClick={enter} />}
           {/* With a mouse the buttons are small enough for it. On phones it is in the library. */}
           {(layout !== 'tabs' || !touch) && (
-            <IconButton label="Help" onClick={() => setHelps(true)}>
-              <CircleHelp aria-hidden="true" />
-            </IconButton>
+            <IconButton label="Help" icon={CircleHelp} onClick={help} />
           )}
         </div>
       </div>
       <Title key={name} ref={title} name={name} composition={composition} />
-      <p className="note">
+      {/* Tabs show it in the library, where there is room. */}
+      <p className={layout === 'tabs' ? 'visually-hidden' : 'note'}>
         {isEdited && (study || own) && <span className="edited">Edited. </span>}
         {noteOf(study, composition, isEdited)}
       </p>
-    </header>
+    </Heading>
   );
 
   const shelf = (
     <Library
       ref={library}
-      studio={studio}
+      study={isOwn ? null : study}
+      onStudy={studio.openStudy}
+      latest={studio.latest}
       name={name}
       own={own}
-      isOwn={isOwn}
-      onPick={(id, made) => {
-        setPicked({ id, base: made });
-        studio.openArtwork(made);
-      }}
+      onPick={pick}
       onMessage={setMessage}
       moves={layout === 'tabs' ? undefined : shelfMoves.moves}
     />
@@ -618,192 +616,199 @@ export function App() {
   );
 
   const keying = layout === 'tabs' ? Boolean(composition.motion?.tracks.length) : showsTimeline;
-  const onKey = keying ? setSelection : undefined;
-  const section = { studio, target, onTarget: setWanted, onKey };
+  const section = { studio, target, onTarget: setWanted };
   const choosePlate = { id: plate, onPlate: setPlate };
 
   return (
-    <Tooltip.Provider delay={500}>
-      <div
-        ref={app}
-        className="app"
-        data-layout={layout}
-        data-bare={bare || undefined}
-        data-composition={encode(composition)}
-      >
-        <main className="sheet">
-          {isBrandHidden && <h1 className="visually-hidden">Moiré</h1>}
-          <Artwork
-            studio={studio}
-            playing={moving}
-            full={full}
-            calm={calm}
-            target={target}
-            stage={stage}
-            onFrame={onFrame}
-            onFail={() =>
-              setMessage('Your browser could not draw this artwork. Change a setting to try again.')
-            }
-            onEnd={hold}
-          />
-          <p ref={status} className="status" role="status">
-            {said && (
-              <span key={said} className="toast">
-                {said}
-                {notice.undo && (
+    <Keying value={keying ? { studio, onSelect: setSelection } : null}>
+      <Tooltip.Provider delay={500}>
+        <div
+          ref={app}
+          className="app"
+          data-layout={layout}
+          data-bare={bare || undefined}
+          data-composition={codeOf(composition)}
+        >
+          <main className="sheet">
+            {isBrandHidden && <h1 className="visually-hidden">Moiré</h1>}
+            <Artwork
+              studio={studio}
+              playing={moving}
+              full={full}
+              calm={calm}
+              target={target}
+              stage={stage}
+              onFrame={onFrame}
+              onFail={() =>
+                setMessage(
+                  'Your browser could not draw this artwork. Change a setting to try again.',
+                )
+              }
+              onEnd={hold}
+            />
+            <p ref={status} className="status" role="status">
+              {said && (
+                <span key={said} className="toast">
+                  {said}
+                  {notice.undo && (
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => {
+                        notice.undo?.();
+                        setNotice({ text: '' });
+                      }}
+                    >
+                      Undo
+                    </button>
+                  )}
+                </span>
+              )}
+            </p>
+            {isBrandHidden && (
+              <div className="overlay">
+                {bare && (
+                  <button ref={unhide} type="button" onClick={leave}>
+                    <PanelRightOpen aria-hidden="true" />
+                    Show controls
+                  </button>
+                )}
+                {!bare && (
+                  <>
+                    <button type="button" onClick={vary}>
+                      Vary
+                    </button>
+                    <button type="button" onClick={shuffle}>
+                      Shuffle
+                    </button>
+                  </>
+                )}
+                {canMove && (
                   <button
                     type="button"
-                    className="link"
-                    onClick={() => {
-                      notice.undo?.();
-                      setNotice({ text: '' });
-                    }}
+                    aria-label={moving ? 'Pause' : 'Play'}
+                    onClick={toggleMotion}
                   >
-                    Undo
+                    {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
                   </button>
                 )}
-              </span>
-            )}
-          </p>
-          {isBrandHidden && (
-            <div className="overlay">
-              {bare && (
-                <button ref={unhide} type="button" onClick={leave}>
-                  <PanelRightOpen aria-hidden="true" />
-                  Show controls
-                </button>
-              )}
-              {!bare && (
-                <>
-                  <button type="button" onClick={vary}>
-                    Vary
-                  </button>
-                  <button type="button" onClick={shuffle}>
-                    Shuffle
-                  </button>
-                </>
-              )}
-              {canMove && (
-                <button type="button" aria-label={moving ? 'Pause' : 'Play'} onClick={toggleMotion}>
-                  {moving ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-                </button>
-              )}
-            </div>
-          )}
-        </main>
-        {!bare && layout !== 'tabs' && (
-          <>
-            {shelfMoves.present && shelf}
-            <div className="shelf-below">
-              {timelineMoves.present && (
-                <div className="drawer" {...timelineMoves.moves}>
-                  {timeline}
-                </div>
-              )}
-              {dock}
-            </div>
-            <section className="panel" aria-label="Controls">
-              {heading}
-              <div className="sections">
-                <div className="column">
-                  <FormSection {...section} />
-                  <ColorSection studio={studio} onKey={onKey} />
-                  {layout === 'stack' && <FinishSection studio={studio} onKey={onKey} />}
-                </div>
-                <PlateSection {...section} {...choosePlate} withColor />
-                {layout === 'side' && <FinishSection studio={studio} onKey={onKey} />}
               </div>
-              <footer className="footer">{actions}</footer>
-            </section>
-          </>
-        )}
-        {!bare && layout === 'tabs' && (
-          <Tabs.Root
-            className="pocket"
-            role="region"
-            aria-label="Controls"
-            value={tab}
-            onValueChange={(next) => setTab(String(next))}
-          >
-            {heading}
-            <div className="pages">
-              <Tabs.Panel value="studies" className="page">
-                <p className="note">{noteOf(study, composition, isEdited)}</p>
-                {shelf}
-                {brand}
-              </Tabs.Panel>
-              <Tabs.Panel value="form" className="page">
-                <FormSection {...section} />
-              </Tabs.Panel>
-              <Tabs.Panel value="plates" className="page">
-                <PlateSection {...section} {...choosePlate} withColor={false} />
-              </Tabs.Panel>
-              <Tabs.Panel value="color" className="page">
-                <ColorSection studio={studio} onKey={onKey}>
-                  {PLATE_IDS.map((id) => (
-                    <div key={id} className="plate-inks">
-                      <h4>
-                        Plate {id.toUpperCase()}
-                        {!composition[id].on && ' is off'}
-                      </h4>
-                      {composition[id].on && <PlateColor studio={studio} id={id} onKey={onKey} />}
-                    </div>
-                  ))}
-                </ColorSection>
-                <FinishSection studio={studio} onKey={onKey} />
-              </Tabs.Panel>
-              <Tabs.Panel value="motion" className="page">
-                {timeline}
-              </Tabs.Panel>
-              <Tabs.Panel value="save" className="page">
-                <SavePanel studio={studio} save={save} />
-              </Tabs.Panel>
-            </div>
-            <Tabs.List className="tabs">
-              <Tabs.Indicator className="tab-line" />
-              <Tabs.Tab value="studies" className="tab">
-                <Images aria-hidden="true" />
-                Library
-              </Tabs.Tab>
-              <Tabs.Tab value="form" className="tab">
-                <Shapes aria-hidden="true" />
-                Form
-              </Tabs.Tab>
-              <Tabs.Tab value="plates" className="tab">
-                <Layers2 aria-hidden="true" />
-                Plates
-              </Tabs.Tab>
-              <Tabs.Tab value="color" className="tab">
-                <Blend aria-hidden="true" />
-                Color
-              </Tabs.Tab>
-              <Tabs.Tab value="motion" className="tab">
-                <ChartNoAxesGantt aria-hidden="true" />
-                Motion
-              </Tabs.Tab>
-              <Tabs.Tab value="save" className="tab">
-                <Download aria-hidden="true" />
-                {progress === null ? (
-                  'Save'
-                ) : (
-                  <span>
-                    <span className="visually-hidden">Saving </span>
-                    {Math.round(progress * 100)}%
-                  </span>
+            )}
+          </main>
+          {!bare && layout !== 'tabs' && (
+            <>
+              {shelfMoves.present && shelf}
+              <div className="shelf-below">
+                {timelineMoves.present && (
+                  <div className="drawer" {...timelineMoves.moves}>
+                    {timeline}
+                  </div>
                 )}
-              </Tabs.Tab>
-            </Tabs.List>
-          </Tabs.Root>
-        )}
-        <ShortcutHelp
-          shortcuts={shortcuts}
-          state={shortcutState}
-          open={helps}
-          onOpenChange={setHelps}
-          source={SOURCE}
-          touch={touch}
-        />
-      </div>
-    </Tooltip.Provider>
+                {dock}
+              </div>
+              <section className="panel" aria-label="Controls">
+                {heading}
+                <div className="sections">
+                  <div className="column">
+                    <FormSection {...section} />
+                    <ColorSection studio={studio} />
+                    {layout === 'stack' && <FinishSection studio={studio} />}
+                  </div>
+                  <PlateSection {...section} {...choosePlate} withColor />
+                  {layout === 'side' && <FinishSection studio={studio} />}
+                </div>
+                <footer className="footer">{actions}</footer>
+              </section>
+            </>
+          )}
+          {!bare && layout === 'tabs' && (
+            <Tabs.Root
+              className="pocket"
+              role="region"
+              aria-label="Controls"
+              value={tab}
+              onValueChange={(next) => setTab(String(next))}
+            >
+              {heading}
+              <div className="pages">
+                <Tabs.Panel value="studies" className="page">
+                  <p className="note">{noteOf(study, composition, isEdited)}</p>
+                  {shelf}
+                  {brand}
+                </Tabs.Panel>
+                <Tabs.Panel value="form" className="page">
+                  <FormSection {...section} />
+                </Tabs.Panel>
+                <Tabs.Panel value="plates" className="page">
+                  <PlateSection {...section} {...choosePlate} withColor={false} />
+                </Tabs.Panel>
+                <Tabs.Panel value="color" className="page">
+                  <ColorSection studio={studio}>
+                    {PLATE_IDS.map((id) => (
+                      <div key={id} className="plate-inks">
+                        <h4>
+                          Plate {id.toUpperCase()}
+                          {!composition[id].on && ' is off'}
+                        </h4>
+                        {composition[id].on && <PlateColor studio={studio} id={id} />}
+                      </div>
+                    ))}
+                  </ColorSection>
+                  <FinishSection studio={studio} />
+                </Tabs.Panel>
+                <Tabs.Panel value="motion" className="page">
+                  {timeline}
+                </Tabs.Panel>
+                <Tabs.Panel value="save" className="page">
+                  <SavePanel studio={studio} save={save} />
+                </Tabs.Panel>
+              </div>
+              <Tabs.List className="tabs">
+                <Tabs.Indicator className="tab-line" />
+                <Tabs.Tab value="studies" className="tab">
+                  <Images aria-hidden="true" />
+                  Library
+                </Tabs.Tab>
+                <Tabs.Tab value="form" className="tab">
+                  <Shapes aria-hidden="true" />
+                  Form
+                </Tabs.Tab>
+                <Tabs.Tab value="plates" className="tab">
+                  <Layers2 aria-hidden="true" />
+                  Plates
+                </Tabs.Tab>
+                <Tabs.Tab value="color" className="tab">
+                  <Blend aria-hidden="true" />
+                  Color
+                </Tabs.Tab>
+                <Tabs.Tab value="motion" className="tab">
+                  <ChartNoAxesGantt aria-hidden="true" />
+                  Motion
+                </Tabs.Tab>
+                <Tabs.Tab value="save" className="tab">
+                  <Download aria-hidden="true" />
+                  {progress === null ? (
+                    'Save'
+                  ) : (
+                    <span>
+                      <span className="visually-hidden">Saving </span>
+                      {Math.round(progress * 100)}%
+                    </span>
+                  )}
+                </Tabs.Tab>
+              </Tabs.List>
+            </Tabs.Root>
+          )}
+          <ShortcutHelp
+            shortcuts={shortcuts}
+            state={shortcutState}
+            open={helps}
+            onOpenChange={setHelps}
+            source={SOURCE}
+            touch={touch}
+          />
+        </div>
+      </Tooltip.Provider>
+    </Keying>
   );
 }
