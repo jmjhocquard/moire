@@ -70,14 +70,14 @@ A chosen word is set at 94% width, where the bold form takes as much room as the
 
 Things move for three reasons: to answer a press, to show where something came from, and to show what changed. Nothing moves by itself except an artwork that is played.
 
-| Token           | Value                             | Use                                                                   |
-| --------------- | --------------------------------- | --------------------------------------------------------------------- |
-| `--quick`       | 120 ms                            | press, hover, focus                                                   |
-| `--move`        | 200 ms                            | marks that slide, popups, panels                                      |
-| `--leave`       | 160 ms                            | a panel that goes                                                     |
-| `--print`       | 320 ms                            | the sliders, on their way to the values of a new artwork              |
-| `--ease-out`    | `cubic-bezier(0.23, 1, 0.32, 1)`  | what enters or answers                                                |
-| `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | what goes from one place to another                                   |
+| Token           | Value                             | Use                                                      |
+| --------------- | --------------------------------- | -------------------------------------------------------- |
+| `--quick`       | 120 ms                            | press, hover, focus                                      |
+| `--move`        | 200 ms                            | marks that slide, popups, panels                         |
+| `--leave`       | 160 ms                            | a panel that goes                                        |
+| `--print`       | 320 ms                            | the sliders, on their way to the values of a new artwork |
+| `--ease-out`    | `cubic-bezier(0.23, 1, 0.32, 1)`  | what enters or answers                                   |
+| `--ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | what goes from one place to another                      |
 
 - **The chosen mark slides** from the old choice to the new one, like a plate being laid down.
 - **A new artwork changes everything together:** the picture fades and unfolds, and every slider travels to its new value. The paper and the inks of the interface change at once.
